@@ -88,7 +88,7 @@ func (p *Properties) Resolve(s string) (string, error) {
 }
 
 // Bind binds properties to a value.
-func (p *Properties) Bind(i interface{}, args ...conf.BindArg) error {
+func (p *Properties) Bind(i any, args ...conf.BindArg) error {
 	return p.load().Bind(i, args...)
 }
 
@@ -340,7 +340,7 @@ func (p *Properties) BindValue(v reflect.Value, param conf.BindParam) error {
 	defer p.mu.Unlock()
 
 	snap := p.load()
-	filter := func(i interface{}, subParam conf.BindParam) (bool, error) {
+	filter := func(i any, subParam conf.BindParam) (bool, error) {
 		return p.bindValueLocked(snap, i, subParam)
 	}
 	if v.Kind() == reflect.Ptr {
@@ -355,7 +355,7 @@ func (p *Properties) BindValue(v reflect.Value, param conf.BindParam) error {
 	return conf.BindValue(snap, v.Elem(), v.Elem().Type(), param, filter)
 }
 
-func (p *Properties) bindValueLocked(snap *conf.Properties, i interface{}, param conf.BindParam) (bool, error) {
+func (p *Properties) bindValueLocked(snap *conf.Properties, i any, param conf.BindParam) (bool, error) {
 
 	v, ok := i.(conf.Value)
 	if !ok {

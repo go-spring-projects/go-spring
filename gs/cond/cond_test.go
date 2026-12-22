@@ -20,9 +20,9 @@ import (
 	"errors"
 	"testing"
 
-	"go.uber.org/mock/gomock"
 	"go-spring.dev/spring/internal/utils"
 	"go-spring.dev/spring/internal/utils/assert"
+	"go.uber.org/mock/gomock"
 )
 
 func TestOK(t *testing.T) {

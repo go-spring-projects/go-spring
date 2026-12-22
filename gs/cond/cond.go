@@ -103,7 +103,7 @@ type onProperty struct {
 	matchIfMissing bool
 }
 
-func parseExprValue(val string) interface{} {
+func parseExprValue(val string) any {
 	if strings.EqualFold(val, "true") {
 		return true
 	}
@@ -141,7 +141,7 @@ func (c *onProperty) Matches(ctx Context) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	r, err := expr.Run(program, map[string]interface{}{"$": parseExprValue(val)})
+	r, err := expr.Run(program, map[string]any{"$": parseExprValue(val)})
 	if nil != err {
 		return false, err
 	}
@@ -209,7 +209,7 @@ func (c *onExpression) Matches(ctx Context) (bool, error) {
 	}
 
 	var findErr error
-	env := map[string]interface{}{
+	env := map[string]any{
 		"has": func(key string) bool {
 			return ctx.Has(key)
 		},
@@ -222,7 +222,7 @@ func (c *onExpression) Matches(ctx Context) (bool, error) {
 			}
 			return ctx.Prop(key)
 		},
-		"val": func(key string, def ...string) interface{} {
+		"val": func(key string, def ...string) any {
 			var raw string
 			if !ctx.Has(key) {
 				if len(def) > 0 {

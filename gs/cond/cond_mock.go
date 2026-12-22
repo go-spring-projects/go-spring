@@ -44,7 +44,7 @@ func (m *MockContext) Find(selector BeanSelector) ([]BeanDefinition, error) {
 }
 
 // Find indicates an expected call of Find.
-func (mr *MockContextMockRecorder) Find(selector interface{}) *gomock.Call {
+func (mr *MockContextMockRecorder) Find(selector any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Find", reflect.TypeOf((*MockContext)(nil).Find), selector)
 }
@@ -58,7 +58,7 @@ func (m *MockContext) Has(key string) bool {
 }
 
 // Has indicates an expected call of Has.
-func (mr *MockContextMockRecorder) Has(key interface{}) *gomock.Call {
+func (mr *MockContextMockRecorder) Has(key any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Has", reflect.TypeOf((*MockContext)(nil).Has), key)
 }
@@ -66,7 +66,7 @@ func (mr *MockContextMockRecorder) Has(key interface{}) *gomock.Call {
 // Prop mocks base method.
 func (m *MockContext) Prop(key string, opts ...conf.GetOption) string {
 	m.ctrl.T.Helper()
-	varargs := []interface{}{key}
+	varargs := []any{key}
 	for _, a := range opts {
 		varargs = append(varargs, a)
 	}
@@ -76,9 +76,9 @@ func (m *MockContext) Prop(key string, opts ...conf.GetOption) string {
 }
 
 // Prop indicates an expected call of Prop.
-func (mr *MockContextMockRecorder) Prop(key interface{}, opts ...interface{}) *gomock.Call {
+func (mr *MockContextMockRecorder) Prop(key any, opts ...any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	varargs := append([]interface{}{key}, opts...)
+	varargs := append([]any{key}, opts...)
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Prop", reflect.TypeOf((*MockContext)(nil).Prop), varargs...)
 }
 
@@ -115,7 +115,7 @@ func (m *MockCondition) Matches(ctx Context) (bool, error) {
 }
 
 // Matches indicates an expected call of Matches.
-func (mr *MockConditionMockRecorder) Matches(ctx interface{}) *gomock.Call {
+func (mr *MockConditionMockRecorder) Matches(ctx any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Matches", reflect.TypeOf((*MockCondition)(nil).Matches), ctx)
 }

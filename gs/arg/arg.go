@@ -46,7 +46,7 @@ type Context interface {
 // It can be of type ValueArg, representing a regular value passed by the user instead of being retrieved from the IoC container.
 // It can be of type IndexArg, representing parameter binding with an index.
 // It can be of type *optionArg, used to provide parameter binding for the Option method.
-type Arg interface{}
+type Arg any
 
 // IndexArg is an Arg that has an index.
 type IndexArg struct {
@@ -82,7 +82,7 @@ func R6(arg Arg) IndexArg { return Index(6, arg) }
 
 // ValueArg is an Arg that has a value.
 type ValueArg struct {
-	v interface{}
+	v any
 }
 
 // Nil return a ValueArg with a value of nil.
@@ -91,7 +91,7 @@ func Nil() ValueArg {
 }
 
 // Value return a ValueArg with a value of v.
-func Value(v interface{}) ValueArg {
+func Value(v any) ValueArg {
 	return ValueArg{v: v}
 }
 
@@ -295,17 +295,17 @@ type optionArg struct {
 }
 
 // Provide binding runtime parameters for the Option method.
-func Provide(fn interface{}, args ...Arg) *Callable {
+func Provide(fn any, args ...Arg) *Callable {
 	r, err := Bind(fn, args, 1)
 	utils.Panic(err).When(err != nil)
 	return r
 }
 
 // Option returning parameter binding for the Option function.
-func Option(fn interface{}, args ...Arg) *optionArg {
+func Option(fn any, args ...Arg) *optionArg {
 
 	t := reflect.TypeOf(fn)
-	if t.Kind() != reflect.Func || t.NumOut() != 1 {
+	if !utils.IsFuncType(t) || t.NumOut() != 1 {
 		panic(errors.New("invalid option func"))
 	}
 
@@ -349,7 +349,7 @@ func (arg *optionArg) call(ctx Context) (reflect.Value, error) {
 // Callable wrappers a function and its binding arguments, then you can invoke
 // the Call method of Callable to get the function's result.
 type Callable struct {
-	fn       interface{}
+	fn       any
 	fnType   reflect.Type
 	argList  *argList
 	fileLine string
@@ -357,9 +357,12 @@ type Callable struct {
 
 // Bind returns a Callable that wrappers a function and its binding arguments.
 // The argument skip is the number of frames to skip over.
-func Bind(fn interface{}, args []Arg, skip int) (*Callable, error) {
+func Bind(fn any, args []Arg, skip int) (*Callable, error) {
 
 	fnType := reflect.TypeOf(fn)
+	if !utils.IsFuncType(fnType) {
+		return nil, errors.New("fn should be func type")
+	}
 	argList, err := newArgList(fnType, args)
 	if err != nil {
 		return nil, err
@@ -390,7 +393,7 @@ func (r *Callable) In(i int) (reflect.Type, bool) {
 	return r.fnType.In(i), true
 }
 
-func (r *Callable) Parent() (selector interface{}, ok bool) {
+func (r *Callable) Parent() (selector any, ok bool) {
 	// check receiver
 	if selector, ok = r.In(0); !ok || !utils.IsBeanType(selector.(reflect.Type)) {
 		return nil, false

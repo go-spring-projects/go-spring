@@ -43,7 +43,7 @@ func (m *MockContext) Bind(v reflect.Value, tag string) error {
 }
 
 // Bind indicates an expected call of Bind.
-func (mr *MockContextMockRecorder) Bind(v, tag interface{}) *gomock.Call {
+func (mr *MockContextMockRecorder) Bind(v, tag any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Bind", reflect.TypeOf((*MockContext)(nil).Bind), v, tag)
 }
@@ -58,7 +58,7 @@ func (m *MockContext) Matches(c cond.Condition) (bool, error) {
 }
 
 // Matches indicates an expected call of Matches.
-func (mr *MockContextMockRecorder) Matches(c interface{}) *gomock.Call {
+func (mr *MockContextMockRecorder) Matches(c any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Matches", reflect.TypeOf((*MockContext)(nil).Matches), c)
 }
@@ -72,7 +72,7 @@ func (m *MockContext) Wire(v reflect.Value, tag string) error {
 }
 
 // Wire indicates an expected call of Wire.
-func (mr *MockContextMockRecorder) Wire(v, tag interface{}) *gomock.Call {
+func (mr *MockContextMockRecorder) Wire(v, tag any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Wire", reflect.TypeOf((*MockContext)(nil).Wire), v, tag)
 }

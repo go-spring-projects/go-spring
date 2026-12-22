@@ -32,9 +32,9 @@ import (
 
 func TestProperties(t *testing.T) {
 	p := New()
-	m := map[string]interface{}{
+	m := map[string]any{
 		"a": 123,
-		"b": map[string]interface{}{
+		"b": map[string]any{
 			"c": []int{1, 2, 3},
 		},
 	}
@@ -83,7 +83,7 @@ func TestDynamic(t *testing.T) {
 		b, _ := json.Marshal(cfg)
 		assert.Equal(t, string(b), `{"Int":3,"Float":1.2,"Map":{},"Slice":[]}`)
 
-		err = p.Refresh(assert.Must(conf.Map(map[string]interface{}{
+		err = p.Refresh(assert.Must(conf.Map(map[string]any{
 			"int":   1,
 			"float": 5.4,
 		})))
@@ -91,7 +91,7 @@ func TestDynamic(t *testing.T) {
 		b, _ = json.Marshal(cfg)
 		assert.Equal(t, string(b), `{"Int":1,"Float":5.4,"Map":{},"Slice":[]}`)
 
-		err = p.Refresh(assert.Must(conf.Map(map[string]interface{}{
+		err = p.Refresh(assert.Must(conf.Map(map[string]any{
 			"int": 2,
 		})))
 		assert.Nil(t, err)
@@ -101,11 +101,11 @@ func TestDynamic(t *testing.T) {
 
 	t.Run("validate error", func(t *testing.T) {
 		p, _, _ := newTest()
-		err := p.Refresh(assert.Must(conf.Map(map[string]interface{}{
+		err := p.Refresh(assert.Must(conf.Map(map[string]any{
 			"int": 9,
 		})))
 		assert.Error(t, err, "validate failed on \"\\$<6\" for value 9")
-		err = p.Refresh(assert.Must(conf.Map(map[string]interface{}{
+		err = p.Refresh(assert.Must(conf.Map(map[string]any{
 			"int": "abc.123",
 		})))
 		assert.Error(t, err, "parsing \\\"abc.123\\\": invalid syntax")
@@ -113,7 +113,7 @@ func TestDynamic(t *testing.T) {
 
 	t.Run("bind value error", func(t *testing.T) {
 		p := New()
-		err := p.Refresh(assert.Must(conf.Map(map[string]interface{}{
+		err := p.Refresh(assert.Must(conf.Map(map[string]any{
 			"int": "abc.123",
 		})))
 		assert.Nil(t, err)
@@ -129,7 +129,7 @@ func TestDynamic(t *testing.T) {
 		err = p.BindValue(reflect.ValueOf(new(Int64)), param)
 		assert.Error(t, err, "parsing \\\"abc.123\\\": invalid syntax")
 
-		err = p.Refresh(assert.Must(conf.Map(map[string]interface{}{
+		err = p.Refresh(assert.Must(conf.Map(map[string]any{
 			"int": 123,
 		})))
 		assert.Nil(t, err)
@@ -221,7 +221,7 @@ func TestDynamic(t *testing.T) {
 		assert.Nil(t, p.Set("float", "2.5"))
 
 		// Refresh fails validation on int=9; float and properties snapshot must stay rolled back.
-		err = p.Refresh(assert.Must(conf.Map(map[string]interface{}{
+		err = p.Refresh(assert.Must(conf.Map(map[string]any{
 			"int":   9,
 			"float": 9.9,
 		})))
@@ -240,7 +240,7 @@ func TestDynamic(t *testing.T) {
 
 	t.Run("unchanged fields not refreshed, placeholder and root refresh work", func(t *testing.T) {
 		p := New()
-		assert.Nil(t, p.Refresh(assert.Must(conf.Map(map[string]interface{}{
+		assert.Nil(t, p.Refresh(assert.Must(conf.Map(map[string]any{
 			"base":   "v1",
 			"target": "${base}",
 			"other":  "x",
@@ -286,7 +286,7 @@ func TestDynamic(t *testing.T) {
 
 	t.Run("custom conf.Value only refreshes on actual change and rolls back on error", func(t *testing.T) {
 		p := New()
-		assert.Nil(t, p.Refresh(assert.Must(conf.Map(map[string]interface{}{
+		assert.Nil(t, p.Refresh(assert.Must(conf.Map(map[string]any{
 			"a": "1",
 			"b": "1",
 		}))))
@@ -303,7 +303,7 @@ func TestDynamic(t *testing.T) {
 		assert.Equal(t, vb.refreshes.Load(), int32(1))
 
 		// Changing only "a" must NOT trigger refresh on "b".
-		assert.Nil(t, p.Refresh(assert.Must(conf.Map(map[string]interface{}{
+		assert.Nil(t, p.Refresh(assert.Must(conf.Map(map[string]any{
 			"a": "2",
 			"b": "1",
 		}))))
@@ -311,7 +311,7 @@ func TestDynamic(t *testing.T) {
 		assert.Equal(t, vb.refreshes.Load(), int32(1))
 
 		// Failing custom value "b" rolls back "a" and properties snapshot.
-		err := p.Refresh(assert.Must(conf.Map(map[string]interface{}{
+		err := p.Refresh(assert.Must(conf.Map(map[string]any{
 			"a": "3",
 			"b": "bad",
 		})))

@@ -21,10 +21,10 @@ import (
 	"reflect"
 	"testing"
 
-	"go.uber.org/mock/gomock"
 	"go-spring.dev/spring/gs/cond"
 	"go-spring.dev/spring/internal/utils"
 	"go-spring.dev/spring/internal/utils/assert"
+	"go.uber.org/mock/gomock"
 )
 
 func TestBind(t *testing.T) {
@@ -71,7 +71,7 @@ func TestBind(t *testing.T) {
 		ctrl := gomock.NewController(t)
 		defer ctrl.Finish()
 		ctx := NewMockContext(ctrl)
-		ctx.EXPECT().Bind(gomock.Any(), "${a.b.c}").DoAndReturn(func(v, tag interface{}) error {
+		ctx.EXPECT().Bind(gomock.Any(), "${a.b.c}").DoAndReturn(func(v, tag any) error {
 			v.(reflect.Value).SetInt(3)
 			return nil
 		})
@@ -100,7 +100,7 @@ func TestBind(t *testing.T) {
 		ctrl := gomock.NewController(t)
 		defer ctrl.Finish()
 		ctx := NewMockContext(ctrl)
-		ctx.EXPECT().Wire(gomock.Any(), "a").DoAndReturn(func(v, tag interface{}) error {
+		ctx.EXPECT().Wire(gomock.Any(), "a").DoAndReturn(func(v, tag any) error {
 			v.(reflect.Value).Set(reflect.ValueOf(&st{3}))
 			return nil
 		})
@@ -129,7 +129,7 @@ func TestBind(t *testing.T) {
 		ctrl := gomock.NewController(t)
 		defer ctrl.Finish()
 		ctx := NewMockContext(ctrl)
-		ctx.EXPECT().Wire(gomock.Any(), "").DoAndReturn(func(v, tag interface{}) error {
+		ctx.EXPECT().Wire(gomock.Any(), "").DoAndReturn(func(v, tag any) error {
 			v.(reflect.Value).Set(reflect.ValueOf(&st{3}))
 			return nil
 		})
@@ -165,11 +165,11 @@ func TestBind(t *testing.T) {
 		defer ctrl.Finish()
 		ctx := NewMockContext(ctrl)
 
-		var expectValues = []interface{}{
+		var expectValues = []any{
 			0, 1, 2, 3, 4, 5, 6, nil,
 		}
 
-		var gotValues []interface{}
+		var gotValues []any
 		fn := func(r0 int, r1 int, r2 int, r3 int, r4 int, r5 int, r6 int, nilPtr *int) {
 			gotValues = append(gotValues, r0)
 			gotValues = append(gotValues, r1)
@@ -401,9 +401,12 @@ func TestBind(t *testing.T) {
 		_, err = cbBadType.Call(ctx)
 		assert.Error(t, err, "error type \\*int")
 
-		// Option invalid func panics, option condition error, option call error
+		// Option invalid func panics, Bind nil func error, option condition error, option call error
+		assert.Panic(t, func() { Option(nil) }, "invalid option func")
 		assert.Panic(t, func() { Option("not-a-func") }, "invalid option func")
 		assert.Panic(t, func() { Option(func() {}) }, "invalid option func")
+		_, err = Bind(nil, nil, 1)
+		assert.Error(t, err, "fn should be func type")
 
 		cErr := cond.OnProperty("err")
 		ctx.EXPECT().Matches(cErr).Return(false, errors.New("cond err"))
