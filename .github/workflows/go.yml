@@ -55,7 +55,7 @@ jobs:
         run: go test -race -shuffle=on -count=1 -coverprofile=coverage.txt -covermode=atomic ./...
 
       - name: Run Test
-        if: !(matrix.os == 'ubuntu-latest' && matrix.go == '1.27')
+        if: matrix.os != 'ubuntu-latest' || matrix.go != '1.27'
         run: go test -race -shuffle=on -count=1 ./...
 
       - name: Upload coverage reports to Codecov
