@@ -1,9 +1,9 @@
 # Go-Spring
 
-[![GoDoc][1]][2] [![Build Status][7]][8] [![Codecov][9]][10] [![Release][5]][6] [![license-Apache 2][3]][4]
+[![Go Reference][1]][2] [![Build Status][7]][8] [![Codecov][9]][10] [![Release][5]][6] [![license-Apache 2][3]][4]
 
-[1]: https://godoc.org/go-spring.dev/spring?status.svg
-[2]: https://godoc.org/go-spring.dev/spring
+[1]: https://pkg.go.dev/badge/go-spring.dev/spring.svg
+[2]: https://pkg.go.dev/go-spring.dev/spring
 [3]: https://img.shields.io/badge/license-Apache%202-blue.svg
 [4]: LICENSE
 [5]: https://img.shields.io/github/v/release/go-spring-projects/go-spring?color=orange
@@ -15,52 +15,57 @@
 
 <img align="right" width="159px" src="logo.svg"/>
 
-`Go-Spring`的愿景是为Go程序员提供类似于Java `Spring`的强大编程框架。致力于为用户提供简单、安全、可靠的编程体验。
+`Go-Spring` 的愿景是为 Go 程序员提供类似于 Java `Spring` 的强大 IoC 与配置框架，致力于提供简单、安全、可靠的开发体验。
 
-本项目初始代码基于 [go-spring/go-spring](https://github.com/go-spring/go-spring) 由 [lvan100](https://github.com/lvan100) 创建。
+本项目初始代码基于 [lvan100](https://github.com/lvan100) 创建的 [go-spring/go-spring](https://github.com/go-spring/go-spring)。
 
-[English](README.md) | 中文  
+[English](README.md) | 中文
 
 ### 安装
-`go get go-spring.dev/spring@latest`
+
+需要 **Go 1.23+**：
+
+```bash
+go get go-spring.dev/spring@latest
+```
 
 ### 主要特性
-* **IoC容器**: 实现了基于反射的控制反转(IoC)容器，支持结构体、函数和常量的注入。这意味着你可以使用`autowired`标签来自动注入依赖，而不必手动管理它们。
-* **配置管理**: 受Spring的@Value注释的启发，Go-Spring允许您从多个源(如环境变量、文件、命令行参数等)获取配置项。这为配置管理带来了前所未有的灵活性。
-* **配置验证器**: 通过支持自定义验证器扩展扩展了其健壮的配置管理功能。这使您能够对属性执行有效性检查，确保仅将有效的配置应用于您的应用程序。
-* **结构化日志**: 使用标准库slog提供内置日志记录器支持，以实现有效和简化的日志记录。这种增强提供了清晰、简洁和结构良好的日志信息，有助于系统调试和性能监视。
-* **动态属性**: 提供动态属性刷新功能，让您无需重新启动应用程序即可动态更新应用程序属性。它满足了需要高可用性和实时响应的应用程序的需求。
-* **依赖序事件**: 按照bean依赖关系的顺序，确保根据对象的生命周期正确通知初始化和销毁事件。这增强了系统在其生命周期运行中的鲁棒性和可靠性。
+* **IoC 容器**：基于反射实现的控制反转（IoC）容器，支持结构体指针、接口、函数与 channel 作为 Bean，提供标签自动注入（`autowire` / `inject`）、构造函数注入（`Provide`）、配置类扫描（`Configuration`）以及类似 Go panic 栈帧的清晰装配报错。
+* **灵活的配置管理**：受 Spring `@Value` 启发，支持从 YAML、TOML、Java `.properties`、代码 `Property()`、`GS_*` 环境变量和 `-D` 命令行参数按 5 层优先级加载配置，并绑定到基本类型、切片、Map 和嵌套结构体。
+* **属性校验器**：内置基于 [expr-lang/expr](https://github.com/expr-lang/expr) 的 `expr` 标签校验器，同时支持通过 `conf.Register` 注册自定义校验器，以及通过 `conf.ValidateStruct` 递归校验结构体。
+* **结构化日志（`log/slog`）**：内置基于标准库 `log/slog` 的具名日志注入（`logger:""`），支持全局注册和按 `App` 实例隔离。
+* **动态属性刷新**：提供并发安全、支持事务回滚的运行时属性热更新（`dync`），覆盖基础类型、`dync.Array[T]`、`dync.Map[K, V]` 以及泛型 `dync.Value[T]`。
+* **依赖序生命周期**：按 Bean 依赖顺序触发 `OnInit` / `OnAppStart`，关闭时按反序触发 `OnAppStop` / `OnDestroy`，初始化中途失败自动反序回滚销毁已初始化 Bean，并支持容器托管协程（`gs.Go`）。
 
 ### IoC 容器
 
-除了实现类似于Java Spring的强大的IoC容器之外，Go-Spring还扩展了bean的概念。在Go中，对象(指针)、数组、Map和函数指针都可以被视为bean，并且可以放置在IoC容器中。
+在 Go-Spring 中，**结构体指针（`*T`）、接口、函数和 channel** 都可以作为 Bean 注册到 IoC 容器中；由 Bean 组成的切片、数组和 Map 可作为集合自动注入的接收类型。
 
-| Java Spring 				                      | Go-Spring			                   |
-|:--------------------------------------|:-------------------------------|
-| `@Value` 								                     | `value:"${}"` 				             |
-| `@Autowired` `@Qualifier` `@Required` | `autowire:"?"` 				            |
-| `@Configurable` 						                | `WireBean()` 					             |
-| `@Configuration`                      | `Configuration()`              |
-| `@Profile` 							                    | `ConditionOnProfile()` 		      |
-| `@Primary` 							                    | `Primary()` 					              |
-| `@DependsOn` 							                  | `DependsOn()` 				             |
-| `@ConstructorBinding` 				            | `RegisterBeanFn()` 			         |
-| `@ComponentScan` `@Indexed` 			       | Package Import 				            |
-| `@Conditional` 						                 | `NewConditional()` 			         |
-| `@ConditionalOnExpression` 			        | `NewExpressionCondition()` 	   |
-| `@ConditionalOnProperty` 				         | `NewPropertyValueCondition()`	 |
-| `@ConditionalOnBean` 					            | `NewBeanCondition()` 			       |
-| `@ConditionalOnMissingBean` 			       | `NewMissingBeanCondition()`	   |
-| `@ConditionalOnClass` 				            | Don't Need 					               |
-| `@ConditionalOnMissingClass` 			      | Don't Need 					               |
-| `@Lookup` 							                     | —— 							                     |
+| Java Spring                           | Go-Spring                |
+|:--------------------------------------|:-------------------------|
+| `@Value`                              | `value:"${}"`            |
+| `@Autowired` `@Qualifier` `@Required` | `autowire:"?"`           |
+| `@Configurable`                       | `Wire()`                 |
+| `@Configuration`                      | `Configuration()`        |
+| `@Profile`                            | `cond.OnProfile()`       |
+| `@Primary`                            | `Primary()`              |
+| `@DependsOn`                          | `DependsOn()`            |
+| `@ConstructorBinding`                 | `Provide()`              |
+| `@ComponentScan` `@Indexed`           | Package Import           |
+| `@Conditional`                        | `cond.OnMatches()`       |
+| `@ConditionalOnExpression`            | `cond.OnExpression()`    |
+| `@ConditionalOnProperty`              | `cond.OnProperty()`      |
+| `@ConditionalOnBean`                  | `cond.OnBean()`          |
+| `@ConditionalOnMissingBean`           | `cond.OnMissingBean()`   |
+| `@ConditionalOnClass`                 | 不需要                    |
+| `@ConditionalOnMissingClass`          | 不需要                    |
+| `@Lookup`                             | ——                       |
 
-### 如何使用
+### 快速开始
 
-> Golang不支持注解，需要编写bean注册代码。由于包裁剪，您必须导入包以确保正确执行注册码。
+> Go 不支持运行时注解，需要通过代码显式注册 Bean（通常在 `init()` 或 `gs.Module` 中完成）。为了避免未引用的包被编译器裁剪，请使用匿名导入（`import _ "..."`）引入包含注册逻辑的包。
 
-#### Hello world
+#### Hello World
 
 ```go
 package main
@@ -82,87 +87,157 @@ func (m *MyApp) OnInit(ctx context.Context) error {
 }
 
 func main() {
-	// register object bean
+	// 注册对象 Bean
 	gs.Object(new(MyApp))
 
-	// run go-spring boot app
-	gs.Run()
+	// 启动应用（阻塞直到收到 SIGINT/SIGTERM 或调用 gs.Shutdown）
+	if err := gs.Run(); err != nil {
+		panic(err)
+	}
 }
 
 // Output:
-// time=2023-09-25T14:50:32.927+08:00 level=INFO source=main.go:14 msg="Hello world" logger=go-spring
+// time=2026-01-01T12:00:00.000+08:00 level=INFO source=main.go:15 msg="Hello world" logger=go-spring
 ```
 
-#### Bean register
+#### Bean 注册
+
+Go-Spring 提供三种注册方式，均返回 `*gs.BeanDefinition`，可链式配置 `.Name(...)`、`.Primary()`、`.Order(...)`、`.Export(...)`、`.Init(...)`、`.Destroy(...)`、`.DependsOn(...)` 和 `.On(...)`：
 
 ```go
 package mypkg
 
-import "go-spring.dev/spring/gs"
+import (
+	"go-spring.dev/spring/gs"
+	"go-spring.dev/spring/gs/cond"
+)
 
-type MyApp struct {}
+type Foo struct{}
+type Bar struct{ Foo *Foo }
 
-func NewApp() *MyApp {
-	return &MyApp{}
+type MyConfiguration struct {
+	Prefix string `value:"${app.prefix:=demo}"`
+}
+
+func (c *MyConfiguration) NewFoo() *Foo {
+	return &Foo{}
+}
+
+func (c *MyConfiguration) NewBar(foo *Foo) (*Bar, error) {
+	return &Bar{Foo: foo}, nil
+}
+
+func (c *MyConfiguration) NewCustom() *gs.BeanDefinition {
+	return gs.NewBean(&Foo{}).Name("custom-foo").Primary()
 }
 
 func init() {
-	// register object bean
-	gs.Object(&MyApp{})
-	
-	// or
-	
-	// register method bean: bean created from the registration method.
-	gs.Provide(NewApp) 
+	// 1. 注册对象 Bean
+	gs.Object(&Foo{}).Name("default-foo")
+
+	// 2. 注册构造函数 Bean（支持 arg.Value、arg.Option、"${prop}" 等参数绑定）
+	gs.Provide(func(foo *Foo) *Bar { return &Bar{Foo: foo} }).
+		On(cond.OnProfile("dev"))
+
+	// 3. 注册配置类：自动扫描所有以 New 开头的导出方法
+	// 注意：所有 New* 方法必须返回 (bean)、(bean, error)、(*BeanDefinition)
+	// 或 (*BeanDefinition, error)，无法识别的签名会直接 panic 提示误用。
+	gs.Configuration(new(MyConfiguration))
 }
 ```
 
-#### 注解语法
+> 提示：如果需要在容器 `Refresh` 之后动态调用 `Get` / `Wire` / `Invoke`，请在任意 Bean 中通过 `` `autowire:""` `` 注入 `gs.Context`；否则容器在启动完成后会自动清理临时装配元数据以节省内存。
 
-属性绑定和bean注入注释使用结构标签记进行标记。
+#### 独立 `App` 与开箱即用的 `gs.Run`
+
+* **全局启动入口（`gs.Run` / `gs.RunContext`）**：开箱即用的阻塞式入口，内置 `SIGINT`/`SIGTERM` 信号处理（第二次收到信号立即恢复操作系统默认终止行为），配合 `gs.Ready()`、`gs.Shutdown(...)`、`gs.Properties()` 和 `gs.Use(...)` 使用。
+* **独立非阻塞 `*gs.App`（`gs.NewApp`）**：配置、容器、日志完全实例隔离，适合单元测试、多运行时或自行编排生命周期的场景：
+
+```go
+app := gs.NewApp(
+	gs.WithoutSystemEnv(),
+	gs.WithoutCmdArgs(),
+	gs.WithoutBanner(),
+	// 可选：gs.WithResourceLocator(...), gs.WithEnv(...), gs.WithArgs(...),
+	// gs.WithBanner(...), gs.WithLogger(...)
+)
+
+app.Use(func(c gs.Container) {
+	_ = c.Property("app.name", "demo")
+	c.Object(new(MyApp))
+})
+
+if err := app.Start(ctx); err != nil {
+	panic(err)
+}
+defer app.Stop(context.Background())
+```
+
+#### 标签语法
+
+属性绑定和依赖注入通过结构体字段标签声明。
 
 ##### 属性绑定
 
-将属性绑定到一个值，绑定的值可以是基础类型、Map、切片、结构体。当绑定到struct时，标签`value`指示应该绑定哪些属性。`value`标签由`value:"${a:=b}"`定义，`a`是属性名，`b`是默认值。
+将配置属性绑定到基础类型、Map、切片和嵌套结构体。`value` 标签格式为 `` `value:"${key:=default}"` ``，其中 `key` 为属性名，`default` 为可选默认值。
 
 ![binding](binding.svg)
 
 ##### 依赖注入
 
-依赖注入是一种设计模式，用于实现类之间的解耦和依赖项的管理。它将创建和维护依赖关系的责任转移到外部容器，这样类就不需要实例化依赖对象本身。相反，外部容器会动态注入依赖项。
+通过 `autowire`（或 `inject`）标签按类型、名称或集合选择器注入依赖，支持可选注入（`?`）、延迟注入（`,lazy`）和有序集合注入（`a,*,b`）。
 
 ![autowire](autowire.svg)
 
 ### 条件注册
 
-根据注册时指定的条件，您可以控制Bean是否有效。
+通过 `go-spring.dev/spring/gs/cond` 在注册时声明条件，按环境或依赖决定 Bean 是否生效：
 
+```go
+cond.OnBean(selector)                                 // 存在匹配 Bean 时生效
+cond.OnMissingBean(selector)                          // 不存在匹配 Bean 时生效
+cond.OnSingleBean(selector)                           // 仅存在唯一匹配 Bean 时生效
+cond.OnProperty(name, options...)                     // 可选项：cond.HavingValue(v)、cond.MatchIfMissing()
+cond.OnMissingProperty(name)                          // 属性不存在时生效
+cond.OnProfile(profile)                               // 支持 spring.config.profiles 逗号分隔多 profile（如 dev,local）
+cond.OnExpression(expression)                         // 基于 expr-lang/expr，内置函数：has(k)、prop(k, def...)、val(k, def...)、hasBean(sel)
+cond.OnMatches(func(ctx cond.Context) (bool, error))  // 自定义条件函数
 ```
-func OnBean(selector BeanSelector) 
-func OnExpression(expression string) // 基于 expr-lang/expr，内置函数：has(k)、prop(k, def...)、val(k, def...)、hasBean(selector)
-func OnMatches(fn func(ctx Context) (bool, error)) 
-func OnMissingBean(selector BeanSelector) 
-func OnMissingProperty(name string) 
-func OnProfile(profile string) // 支持逗号分隔的多 profile（如 spring.config.profiles=dev,local）
-func OnProperty(name string, options ...PropertyOption)
-func OnSingleBean(selector BeanSelector) 
+
+支持通过 `cond.Not(c)`、`cond.Group(op, ...)` 以及链式 `.And()` / `.Or()` 组合条件：
+
+```go
+gs.Provide(NewCache).On(
+	cond.OnProfile("prod").And().
+		OnProperty("cache.enabled", cond.HavingValue("true")),
+)
+
+gs.Provide(NewMetrics).On(
+	cond.OnExpression(`val("metrics.port", "0") > 0 && hasBean("*http.Server")`),
+)
 ```
 
 ### 属性数据源
 
-`Go-Spring`不仅支持基本数据类型的属性绑定，还支持自定义值类型的属性绑定。它还支持结构属性的嵌套绑定。
+Go-Spring 默认从 `./config/` 加载 `.properties`、`.yaml`/`.yml`、`.toml`/`.tml` 文件，按以下 **5 层优先级** 合并配置（从低到高，后加载的覆盖先加载的）：
 
-内置配置数据源支持基于本地文件系统，并建立了`.yaml` `.properties` `.toml`的数据格式的支持。
+1. `./config/application.{properties|yaml|yml|toml|tml}`
+2. `./config/application-{profile}.{properties|yaml|yml|toml|tml}`
+3. 代码显式设置的 `app.Property(...)` / `gs.Property(...)`
+4. 前缀为 `GS_` 的环境变量（自动转小写并将 `_` 转为 `.`，如 `GS_DB_HOST=127.0.0.1` -> `db.host=127.0.0.1`）
+5. 命令行参数 `-D key=value`、`-Dkey=value` 或 `-D key`（无等号时默认值为 `"true"`）
 
-默认情况下，我们将尝试从`./config/`加载所有支持的文件格式, 根据以下优先级级别加载:
-1. 加载 `./config/application.{yaml|properties|toml}`。
-2. 加载 `./config/application-{profiles}.{yaml|properties|toml}`。
-3. 加载前缀为`GS_`的环境变量。
-4. 加载命令行参数 `-D key=value` 或 `-Dkey=value`。
+#### 内置配置项
 
-> 说明：显式配置的空字符串（`""`）会优先覆盖默认值（`${key:=default}`）；可通过 `spring.app.shutdown-timeout` 配置 `OnAppStop` 的优雅停机超时时间（默认 `30s`）。
+| 配置键                         | 默认值                                  | 说明                                                          |
+|:-------------------------------|:----------------------------------------|:--------------------------------------------------------------|
+| `spring.config.locations`      | `config/`                               | 逗号分隔的配置目录（可在第 3–5 层设置）                        |
+| `spring.config.profiles`       | `""`                                    | 逗号分隔的激活 profile，如 `dev,local`（可在第 3–5 层设置）    |
+| `spring.config.extensions`     | `.properties,.yaml,.yml,.toml,.tml`     | 支持加载的配置文件后缀                                         |
+| `spring.config.banner`         | `true`                                  | 是否打印启动 Banner                                            |
+| `spring.app.shutdown-timeout`  | `30s`                                   | `Stop(ctx)` 未带 deadline 时 `OnAppStop` 的默认优雅停机超时    |
 
-配置加载得越早，优先级越低，这意味着它可能会被具有更高优先级的后续配置覆盖。
+> 说明：显式配置的空字符串（`""`）会优先覆盖默认值（`${key:=default}`）；YAML 中的 `null` 或缺省值则会回退到默认值。
 
 ```go
 type DBOptions struct {
@@ -178,7 +253,7 @@ type DbConfig struct {
 }
 ```
 
-可以使用以下配置绑定上述代码：
+可以使用以下 YAML 配置绑定上述结构体：
 
 ```yaml
 db:
@@ -198,9 +273,17 @@ db:
 
 ### 属性校验器
 
-`Go-Spring`允许您注册自定义值验证器。如果值验证失败，则`Go-Spring`将在启动阶段报告一个错误。
+Go-Spring 内置 `expr` 标签校验器（表达式中用 `$` 指代当前字段值），同时支持通过 `conf.Register` 注册自定义校验器。校验既会在属性绑定时自动触发，也可直接调用 `conf.ValidateStruct(s)` 对结构体（含嵌套结构体、指针、切片/数组及 Map 中的结构体元素）进行递归校验。
 
-在这例子中, 我们将使用 [go-validator/validator](https://github.com/go-validator/validator), 您可以参考这个示例来注册您的自定义验证器。
+```go
+// 内置 expr 校验器（无需额外注册）：
+type ServerOptions struct {
+	Port int    `value:"${port:=8080}" expr:"$>=1024 && $<=65535"`
+	Name string `value:"${name}" expr:"len($) > 0"`
+}
+```
+
+也可以集成第三方校验库，例如 [go-validator/validator](https://github.com/go-validator/validator)：
 
 ```go
 package main
@@ -221,7 +304,7 @@ type validatorWrapper struct {
 	validator *validator.Validator
 }
 
-func (v *validatorWrapper) Field(tag string, i interface{}) error {
+func (v *validatorWrapper) Field(tag string, i any) error {
 	if 0 == len(tag) {
 		return nil
 	}
@@ -258,7 +341,7 @@ func main() {
 	gs.Property("db.username", "admin")
 	gs.Property("db.password", "123456")
 	gs.Property("db.ip", "127.0.0.1")
-	gs.Property("db.port", "0") // set db.port=0
+	gs.Property("db.port", "0") // 触发校验失败
 	gs.Property("db.db", "test")
 
 	gs.Object(new(MysqlDatabase))
@@ -268,16 +351,15 @@ func main() {
 	}
 }
 
-//
 // Output:
-// panic: container refresh failed
-// ↳object bean "main/main.MysqlDatabase:MysqlDatabase" /projects/go-project/gocase/validator/main.go:58
-// ↳bind MysqlDatabase.Options error: validate MysqlDatabase.Options.Port error: less than min
+// panic: container refresh failed: validate MysqlDatabase.Options.Port error: less than min
+// main.MysqlDatabase.Options
+// 	/projects/go-project/gocase/validator/main.go:58
 ```
 
 ### 动态刷新属性
 
-允许在运行时动态刷新属性，不仅支持基本数据类型，还支持结构、切片和Map类型。
+`dync` 提供并发安全、支持原子回滚的运行时属性热刷新（若任一字段绑定或校验失败，本次刷新自动整体回滚）。内置类型包括 `dync.Bool`、`dync.Int32`、`dync.Int64`、`dync.Uint32`、`dync.Uint64`、`dync.Float32`、`dync.Float64`、`dync.String`、`dync.Duration`、`dync.Time`、`dync.Array[T]`、`dync.Map[K, V]` 以及泛型 `dync.Value[T]`。
 
 ```go
 package main
@@ -315,20 +397,20 @@ type Server struct {
 
 func (s *Server) OnInit(ctx context.Context) error {
 
-	props := gs.FromContext(ctx).(gs.Container).Properties()
+	props := gs.Properties()
 
 	http.HandleFunc("/server/status/open", func(writer http.ResponseWriter, request *http.Request) {
-		props.Set("server.open", "true")
+		_ = props.Set("server.open", "true")
 		s.Logger.Info("server opened")
 	})
 
 	http.HandleFunc("/server/status/close", func(writer http.ResponseWriter, request *http.Request) {
-		props.Set("server.open", "false")
+		_ = props.Set("server.open", "false")
 		s.Logger.Info("server closed")
 	})
 
 	go func() {
-		http.ListenAndServe(":7878", nil)
+		_ = http.ListenAndServe(":7878", nil)
 	}()
 
 	return nil
@@ -345,7 +427,7 @@ func main() {
 }
 
 // Output:
-// 
+//
 // $ curl http://127.0.0.1:7878/server/status
 // server running
 //
@@ -362,7 +444,7 @@ func main() {
 
 ### 结构化日志
 
-自动注入具名的日志实例，该日志库由标准库提供支持 [slog](https://pkg.go.dev/log/slog)。
+自动注入基于标准库 [log/slog](https://pkg.go.dev/log/slog) 的具名日志实例，既可以通过 `gs.SetLogger` 全局注册，也可以通过 `gs.WithLogger` / `app.SetLogger` 在单个 `App` 实例内隔离注册。
 
 ```go
 package main
@@ -411,7 +493,7 @@ func init() {
 		for name, logger := range loggers {
 			var logWriter = io.Discard
 
-			// write log to file
+			// 写入日志文件
 			if len(logger.File) > 0 {
 				file, err := os.OpenFile(logger.File, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
 				if nil != err {
@@ -420,7 +502,7 @@ func init() {
 				logWriter = file
 			}
 
-			// combine to console
+			// 同时输出到控制台
 			if logger.Console {
 				if logWriter != io.Discard {
 					logWriter = io.MultiWriter(os.Stdout, logWriter)
@@ -429,21 +511,21 @@ func init() {
 				}
 			}
 
-			// update logger output level
-			var lever slog.LevelVar
+			// 设置日志级别
+			var level slog.LevelVar
 			switch strings.ToLower(logger.Level) {
 			case "info":
-				lever.Set(slog.LevelInfo)
+				level.Set(slog.LevelInfo)
 			case "warn":
-				lever.Set(slog.LevelWarn)
+				level.Set(slog.LevelWarn)
 			case "error":
-				lever.Set(slog.LevelError)
+				level.Set(slog.LevelError)
 			default:
-				lever.Set(slog.LevelDebug)
+				level.Set(slog.LevelDebug)
 			}
 
-			// register logger to go-spring
-			gs.SetLogger(name, slog.New(slog.NewJSONHandler(logWriter, &slog.HandlerOptions{Level: &lever})), logger.Primary)
+			// 注册到 go-spring
+			gs.SetLogger(name, slog.New(slog.NewJSONHandler(logWriter, &slog.HandlerOptions{Level: &level})), logger.Primary)
 		}
 	})
 }
@@ -483,47 +565,74 @@ func main() {
 	}
 }
 
-// Output: 
-// {"time":"2023-10-27T12:10:14.8040121+08:00","level":"INFO","msg":"hello primary logger","logger":"app"}
-// {"time":"2023-10-27T12:10:14.8040121+08:00","level":"INFO","msg":"hello system logger","logger":"sys"}
-// {"time":"2023-10-27T12:10:14.8040121+08:00","level":"INFO","msg":"hello trace logger","logger":"trace"}
+// Output:
+// {"time":"2026-01-01T12:10:14.8040121+08:00","level":"INFO","msg":"hello primary logger","logger":"app"}
+// {"time":"2026-01-01T12:10:14.8040121+08:00","level":"INFO","msg":"hello system logger","logger":"sys"}
+// {"time":"2026-01-01T12:10:14.8040121+08:00","level":"INFO","msg":"hello trace logger","logger":"trace"}
 ```
 
-### 依赖序事件
+### 依赖序生命周期与事件
 
-基于依赖性顺序的初始化和去启动化，一切都将按预期执行。
+Bean 可以实现生命周期接口（或通过 `.Init(...)` / `.Destroy(...)` 注册回调）：
+
+```go
+type BeanInit interface {
+	OnInit(ctx context.Context) error
+}
+
+type BeanDestroy interface {
+	OnDestroy()
+}
+
+type AppEvent interface {
+	OnAppStart(ctx context.Context)
+	OnAppStop(ctx context.Context)
+}
+```
+
+执行顺序严格遵循依赖关系：
+1. **启动阶段**：按依赖正序执行 `Init` / `OnInit` -> 按依赖正序触发 `OnAppStart`。若 `Refresh` 中途某个 Bean 初始化失败，已成功初始化的 Bean 会自动按反序销毁。
+2. **关闭阶段**：按依赖反序触发 `OnAppStop`（调用方 `ctx` 无超时时自动套用 `spring.app.shutdown-timeout`）-> 取消并等待 `gs.Go` 启动的托管协程退出 -> 按依赖反序执行 `Destroy` / `OnDestroy`。
 
 ![order](event.svg)
 
+### Web Starter
+
+匿名导入 `_ "go-spring.dev/spring/web/starter"` 即可启用内置 HTTP 服务 Starter（基于 `go-spring.dev/web`）：配置 `http.addr` 后自动注册主 `web.Router` 与 `*web.Server`，将 `conf.ValidateStruct` 注册为 `web/binding` 校验器，并在 `OnAppStart` / `OnAppStop` 中启停服务。
+
+```go
+import _ "go-spring.dev/spring/web/starter"
+```
+
 ### 项目布局
 
-这是Go-Spring应用程序项目推荐的基本布局。随着项目的发展，请记住，确保代码结构良好是很重要的，否则你最终会得到一个带有许多隐藏依赖关系和全局状态的混乱代码。
+以下是中大型 `Go-Spring` 应用推荐的目录结构，便于在项目演进过程中保持清晰的模块边界，避免隐藏依赖和全局状态膨胀。
 
-> 如果你正在尝试学习Go，或者你正在为自己构建一个简单的项目，这个项目布局是多余的。
+> 如果只是学习 Go 或编写小型工具，采用更简单的扁平目录即可。
 
 ```
-|-- cmd                             # main applications for this project.
-|   |-- bizapp                      # your business app.
-|       ` main.go                   # main entrypoint.
-|-- config                          # the root directory of the configuration file.
-|   |-- application.yaml            # default configs.
-|   `-- application-dev.yaml        # business configs.
-|-- pkg                             # allowed use by external applications.
-|   |-- internal                    # private library code of pkg.
-|   |-- api                         # protocol definition files (e.g, .proto).
-|   |-- common                      # commom code pacakge.
-|   |-- infra                       # infrastructure code pacakge.
-|   |-- services                    # the root directory of the service implementation.
-|       |-- a-service               # implement service a.
-|       |-- b-service               # implement service b.
-|       `-- c-service               # implement service c.
-|-- docs                            # design and user documents.
-|-- tools                           # supporting tools for this project (e.g, protoc).
-|-- scripts                         # scripts to perform various build, install, analysis, etc operations.
-`-- Makefile                        # Makefile.
+|-- cmd                             # 应用主入口目录
+|   |-- bizapp                      # 业务应用
+|       `-- main.go                 # 启动入口
+|-- config                          # 配置文件根目录
+|   |-- application.yaml            # 默认配置
+|   `-- application-dev.yaml        # 环境配置
+|-- pkg                             # 可复用的业务与基础库
+|   |-- internal                    # 内部私有代码
+|   |-- api                         # 协议定义文件（如 .proto）
+|   |-- common                      # 通用代码包
+|   |-- infra                       # 基础设施包
+|   |-- services                    # 业务服务实现目录
+|       |-- a-service               # 服务 A
+|       |-- b-service               # 服务 B
+|       `-- c-service               # 服务 C
+|-- docs                            # 设计与使用文档
+|-- tools                           # 辅助工具（如 protoc）
+|-- scripts                         # 构建、安装、分析脚本
+`-- Makefile                        # Makefile
 ```
 
-这是`main.go`的建议实现代码，您可以在此基础上进行修改。
+推荐的 `main.go` 写法：
 
 ```go
 package main
@@ -532,8 +641,8 @@ import (
 	"os"
 	"strings"
 
-	"go-spring.dev/spring/gs"
 	"github.com/urfave/cli/v2"
+	"go-spring.dev/spring/gs"
 )
 
 //import _ "testapp/pkg/infra"
@@ -568,19 +677,20 @@ func main() {
 		},
 	}
 
-	cliApp.Action = func(context *cli.Context) error {
-		gs.Setenv("GS_SPRING_CONFIG_LOCATIONS", strings.Join(context.StringSlice("config"), ","))
-		gs.Setenv("GS_SPRING_CONFIG_PROFILES", context.String("profile"))
-		return gs.Run()
+	cliApp.Action = func(c *cli.Context) error {
+		gs.Property("spring.config.locations", strings.Join(c.StringSlice("config"), ","))
+		if profile := c.String("profile"); profile != "" {
+			gs.Property("spring.config.profiles", profile)
+		}
+		return gs.RunContext(c.Context)
 	}
 
 	if err := cliApp.Run(os.Args); nil != err {
 		panic(err)
 	}
 }
-
 ```
 
 ### License
 
-The `Go-Spring` is released under version 2.0 of the Apache License.
+`Go-Spring` 基于 Apache License 2.0 协议开源。

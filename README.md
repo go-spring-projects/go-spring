@@ -1,9 +1,9 @@
 # Go-Spring
 
-[![GoDoc][1]][2] [![Build Status][7]][8] [![Codecov][9]][10] [![Release][5]][6] [![license-Apache 2][3]][4]
+[![Go Reference][1]][2] [![Build Status][7]][8] [![Codecov][9]][10] [![Release][5]][6] [![license-Apache 2][3]][4]
 
-[1]: https://godoc.org/go-spring.dev/spring?status.svg
-[2]: https://godoc.org/go-spring.dev/spring
+[1]: https://pkg.go.dev/badge/go-spring.dev/spring.svg
+[2]: https://pkg.go.dev/go-spring.dev/spring
 [3]: https://img.shields.io/badge/license-Apache%202-blue.svg
 [4]: LICENSE
 [5]: https://img.shields.io/github/v/release/go-spring-projects/go-spring?color=orange
@@ -15,52 +15,57 @@
 
 <img align="right" width="159px" src="logo.svg"/>
 
-`Go-Spring` vision is to empower Go programmers with a powerful programming framework similar to Java `Spring`. It is dedicated to providing users with a simple, secure, and reliable programming experience.
+`Go-Spring` aims to empower Go programmers with an ergonomic, Java `Spring`-inspired IoC and configuration framework, focused on simplicity, safety, and reliability.
 
-This project initial code based from [go-spring/go-spring](https://github.com/go-spring/go-spring) created by [lvan100](https://github.com/lvan100)
+This project's initial code was forked from [go-spring/go-spring](https://github.com/go-spring/go-spring) created by [lvan100](https://github.com/lvan100).
 
-English | [中文](README_CN.md)  
+English | [中文](README_CN.md)
 
 ### Install
-`go get go-spring.dev/spring@latest`
+
+Requires **Go 1.23+**:
+
+```bash
+go get go-spring.dev/spring@latest
+```
 
 ### Features
-* **IoC Container**: Implements an inversion of control (IoC) container based on reflection, supporting the injection of structs, functions, and constants. This means you can use the `autowired` tag to automatically inject dependencies without having to manage them manually.
-* **Flexible Configuration Management**: Taking inspiration from Spring's @Value annotation, Go-Spring allows you to fetch configuration items from multiple sources (such as environment variables, files, command-line arguments, etc.). This brings unprecedented flexibility in configuration management.
-* **Validator Extension for Configuration**: Extends its robust configuration management capabilities with support for custom validator extensions. This enables you to perform validity checks on properties, ensuring only valid configurations are applied to your application.
-* **Logger Based on Standard slog**: Provides built-in logger support using the standard library slog for effective and streamlined logging. This enhancement offers clear, concise, and well-structured logging information that aids in system debugging and performance monitoring.
-* **Dynamic Property Refreshing**: Provides dynamic property refreshing which lets you update the application properties on-the-fly without needing to reboot your application. It caters to the needs of applications that require high availability and real-time responsiveness.
-* **Dependency Ordered Application Events**: Ensures the correct notification of initialization and destruction events according to the lifecycle of objects, following the order of bean dependencies. This enhances the robustness and reliability of the system during its lifecycle operations.
+* **IoC Container**: Reflection-based Inversion of Control (IoC) container supporting struct pointers, interfaces, functions, and channels as beans, with struct tag injection (`autowire` / `inject`), constructor injection (`Provide`), configuration classes (`Configuration`), and clear Go-stack-trace wiring errors.
+* **Flexible Configuration Management**: Inspired by Spring's `@Value`, binds properties from YAML, TOML, Java `.properties`, programmatic `Property()`, `GS_*` environment variables, and `-D` CLI flags into primitives, slices, maps, and nested structs with explicit 5-layer priority.
+* **Property Validation**: Built-in `expr` tag validator (powered by [expr-lang/expr](https://github.com/expr-lang/expr)) plus extensible custom validators (`conf.Register`) and recursive struct validation (`conf.ValidateStruct`).
+* **Structured Logging (`log/slog`)**: Built-in named logger injection (`logger:""`) powered by Go's standard `log/slog`, supporting both global and per-`App` isolated logger registries.
+* **Dynamic Property Refreshing**: Concurrency-safe, transactional runtime property updates (`dync`) supporting primitives, `dync.Array[T]`, `dync.Map[K, V]`, and generic `dync.Value[T]`.
+* **Dependency-Ordered Lifecycle**: Deterministic `OnInit` / `OnAppStart` in dependency order, reverse-order `OnAppStop` / `OnDestroy` on shutdown, automatic reverse-order rollback on `Refresh` failure, and container-managed goroutines (`gs.Go`).
 
-### IoC container
+### IoC Container
 
-In addition to implementing a powerful IoC container similar to Java Spring, Go-Spring also extends the concept of beans. In Go, objects (pointers), arrays, maps, and function pointers can all be considered beans and can be placed in the IoC container.
+In Go-Spring, **struct pointers (`*T`), interfaces, functions, and channels** can be registered as beans in the IoC container; slices, arrays, and maps of bean types can be used as collection autowire receivers.
 
-| Java Spring 				                      | Go-Spring			                   |
-|:--------------------------------------|:-------------------------------|
-| `@Value` 								                     | `value:"${}"` 				             |
-| `@Autowired` `@Qualifier` `@Required` | `autowire:"?"` 				            |
-| `@Configurable` 						                | `WireBean()` 					             |
-| `@Configuration`                      | `Configuration()`              |
-| `@Profile` 							                    | `ConditionOnProfile()` 		      |
-| `@Primary` 							                    | `Primary()` 					              |
-| `@DependsOn` 							                  | `DependsOn()` 				             |
-| `@ConstructorBinding` 				            | `RegisterBeanFn()` 			         |
-| `@ComponentScan` `@Indexed` 			       | Package Import 				            |
-| `@Conditional` 						                 | `NewConditional()` 			         |
-| `@ConditionalOnExpression` 			        | `NewExpressionCondition()` 	   |
-| `@ConditionalOnProperty` 				         | `NewPropertyValueCondition()`	 |
-| `@ConditionalOnBean` 					            | `NewBeanCondition()` 			       |
-| `@ConditionalOnMissingBean` 			       | `NewMissingBeanCondition()`	   |
-| `@ConditionalOnClass` 				            | Don't Need 					               |
-| `@ConditionalOnMissingClass` 			      | Don't Need 					               |
-| `@Lookup` 							                     | —— 							                     |
+| Java Spring                           | Go-Spring                |
+|:--------------------------------------|:-------------------------|
+| `@Value`                              | `value:"${}"`            |
+| `@Autowired` `@Qualifier` `@Required` | `autowire:"?"`           |
+| `@Configurable`                       | `Wire()`                 |
+| `@Configuration`                      | `Configuration()`        |
+| `@Profile`                            | `cond.OnProfile()`       |
+| `@Primary`                            | `Primary()`              |
+| `@DependsOn`                          | `DependsOn()`            |
+| `@ConstructorBinding`                 | `Provide()`              |
+| `@ComponentScan` `@Indexed`           | Package Import           |
+| `@Conditional`                        | `cond.OnMatches()`       |
+| `@ConditionalOnExpression`            | `cond.OnExpression()`    |
+| `@ConditionalOnProperty`              | `cond.OnProperty()`      |
+| `@ConditionalOnBean`                  | `cond.OnBean()`          |
+| `@ConditionalOnMissingBean`           | `cond.OnMissingBean()`   |
+| `@ConditionalOnClass`                 | Not Needed               |
+| `@ConditionalOnMissingClass`          | Not Needed               |
+| `@Lookup`                             | ——                       |
 
-### How to use
+### Getting Started
 
-> Golang does not support annotations, bean registration needs to be written code. And due to the package trimming, you must import the package to ensure that the registration code is executed correctly.
+> Go does not have runtime annotations, so beans are registered in code (typically in `init()` or a `gs.Module`). Remember to blank-import packages (`import _ "..."`) whose `init()` registers beans so the Go compiler includes them.
 
-#### Hello world
+#### Hello World
 
 ```go
 package main
@@ -85,85 +90,154 @@ func main() {
 	// register object bean
 	gs.Object(new(MyApp))
 
-	// run go-spring boot app
-	gs.Run()
+	// run go-spring boot app (blocks until SIGINT/SIGTERM or gs.Shutdown)
+	if err := gs.Run(); err != nil {
+		panic(err)
+	}
 }
 
 // Output:
-// time=2023-09-25T14:50:32.927+08:00 level=INFO source=main.go:14 msg="Hello world" logger=go-spring
+// time=2026-01-01T12:00:00.000+08:00 level=INFO source=main.go:15 msg="Hello world" logger=go-spring
 ```
 
-#### Bean register
+#### Bean Registration
+
+Go-Spring supports three registration styles, all returning `*gs.BeanDefinition` for chaining `.Name(...)`, `.Primary()`, `.Order(...)`, `.Export(...)`, `.Init(...)`, `.Destroy(...)`, `.DependsOn(...)`, and `.On(...)`:
 
 ```go
 package mypkg
 
-import "go-spring.dev/spring/gs"
+import (
+	"go-spring.dev/spring/gs"
+	"go-spring.dev/spring/gs/cond"
+)
 
-type MyApp struct {}
+type Foo struct{}
+type Bar struct{ Foo *Foo }
 
-func NewApp() *MyApp {
-	return &MyApp{}
+type MyConfiguration struct {
+	Prefix string `value:"${app.prefix:=demo}"`
+}
+
+func (c *MyConfiguration) NewFoo() *Foo {
+	return &Foo{}
+}
+
+func (c *MyConfiguration) NewBar(foo *Foo) (*Bar, error) {
+	return &Bar{Foo: foo}, nil
+}
+
+func (c *MyConfiguration) NewCustom() *gs.BeanDefinition {
+	return gs.NewBean(&Foo{}).Name("custom-foo").Primary()
 }
 
 func init() {
-	// register object bean
-	gs.Object(&MyApp{})
-	
-	// or
-	
-	// register method bean: bean created from the registration method.
-	gs.Provide(NewApp) 
+	// 1. Register an existing object bean
+	gs.Object(&Foo{}).Name("default-foo")
+
+	// 2. Register a constructor bean (supports arg.Value, arg.Option, "${prop}", etc.)
+	gs.Provide(func(foo *Foo) *Bar { return &Bar{Foo: foo} }).
+		On(cond.OnProfile("dev"))
+
+	// 3. Register a configuration struct: scans all exported New* methods.
+	// Every New* method must return (bean), (bean, error), (*BeanDefinition),
+	// or (*BeanDefinition, error); unrecognized New* signatures fail fast with a panic.
+	gs.Configuration(new(MyConfiguration))
 }
 ```
 
-#### Annotations syntax
+> Tip: If you need runtime container lookups (`Get`, `Wire`, `Invoke`) after `Refresh`, inject `Ctx gs.Context` with `` `autowire:""` `` into a bean; otherwise the container auto-clears temporary wiring metadata after startup to save memory.
 
-Property binding and bean injection annotations are marked using struct field tags.
+#### Standalone `App` vs Global `gs.Run`
 
-##### Property binding
+* **Global boot entrypoint (`gs.Run` / `gs.RunContext`)**: Out-of-the-box blocking runner with OS signal handling (`SIGINT` / `SIGTERM`; a second signal immediately restores default OS termination), plus `gs.Ready()`, `gs.Shutdown(...)`, `gs.Properties()`, and `gs.Use(...)`.
+* **Standalone non-blocking `*gs.App` (`gs.NewApp`)**: Self-contained instance with isolated config, container, and logger registry — ideal for unit tests, multiple runtimes, or custom lifecycle orchestration:
 
-Bind properties to a value, the bind value can be primitive type, map, slice, struct. When binding to struct, the tag 'value' indicates which properties should be bind. The 'value' tags are defined by value:"${a:=b}", 'a' is the property name, 'b' is the default value.
+```go
+app := gs.NewApp(
+	gs.WithoutSystemEnv(),
+	gs.WithoutCmdArgs(),
+	gs.WithoutBanner(),
+	// Optional: gs.WithResourceLocator(...), gs.WithEnv(...), gs.WithArgs(...),
+	// gs.WithBanner(...), gs.WithLogger(...)
+)
+
+app.Use(func(c gs.Container) {
+	_ = c.Property("app.name", "demo")
+	c.Object(new(MyApp))
+})
+
+if err := app.Start(ctx); err != nil {
+	panic(err)
+}
+defer app.Stop(context.Background())
+```
+
+#### Tag Syntax
+
+Property binding and dependency injection are declared using struct field tags.
+
+##### Property Binding
+
+Binds properties into primitive types, maps, slices, and nested structs. The `value` tag has the form `` `value:"${key:=default}"` ``, where `key` is the property name and `default` is the optional fallback value.
 
 ![binding](binding.svg)
 
 ##### Dependency Injection
 
-Dependency Injection is a design pattern used to implement decoupling between classes and the management of dependencies. It transfers the responsibility of creating and maintaining dependencies to an external container, so that the class does not need to instantiate dependent objects itself. Instead, the external container dynamically injects the dependencies.
+Injects matching beans by type, name, or collection selector using the `autowire` (or `inject`) tag, supporting optional injection (`?`), lazy resolution (`,lazy`), and ordered collection injection (`a,*,b`).
 
 ![autowire](autowire.svg)
 
-### Conditional registering
+### Conditional Registration
 
-According to the conditions specified at registration, you can control whether the Bean is effective.
+Control whether a bean is active during container refresh via `go-spring.dev/spring/gs/cond`:
 
+```go
+cond.OnBean(selector)                                 // active when matching bean exists
+cond.OnMissingBean(selector)                          // active when no matching bean exists
+cond.OnSingleBean(selector)                           // active when exactly one matching bean exists
+cond.OnProperty(name, options...)                     // options: cond.HavingValue(v), cond.MatchIfMissing()
+cond.OnMissingProperty(name)                          // active when property does not exist
+cond.OnProfile(profile)                               // supports comma-separated multi-profiles in spring.config.profiles
+cond.OnExpression(expression)                         // expr-lang/expr with helpers: has(k), prop(k, def...), val(k, def...), hasBean(sel)
+cond.OnMatches(func(ctx cond.Context) (bool, error))  // custom condition predicate
 ```
-func OnBean(selector BeanSelector) 
-func OnExpression(expression string) // supports expr-lang/expr with helpers: has(k), prop(k, def...), val(k, def...), hasBean(selector)
-func OnMatches(fn func(ctx Context) (bool, error)) 
-func OnMissingBean(selector BeanSelector) 
-func OnMissingProperty(name string) 
-func OnProfile(profile string) // supports comma-separated multi-profiles in spring.config.profiles
-func OnProperty(name string, options ...PropertyOption)
-func OnSingleBean(selector BeanSelector) 
+
+Conditions can be composed with `cond.Not(c)`, `cond.Group(op, ...)`, and chained `.And()` / `.Or()`:
+
+```go
+gs.Provide(NewCache).On(
+	cond.OnProfile("prod").And().
+		OnProperty("cache.enabled", cond.HavingValue("true")),
+)
+
+gs.Provide(NewMetrics).On(
+	cond.OnExpression(`val("metrics.port", "0") > 0 && hasBean("*http.Server")`),
+)
 ```
 
-### Property source
+### Property Sources
 
-`Go-Spring` not only supports property binding for primitive data types but also supports property binding for custom value types. It also provides support for nested binding of struct properties.
+Go-Spring loads `.properties`, `.yaml`/`.yml`, and `.toml`/`.tml` files from `./config/` by default, merging configuration across **5 priority layers** (from lowest to highest — later layers override earlier ones):
 
-Built-in configuration data source support based on the local file system, and built up the support of the data format of `.yaml` `.properties` `.toml`.
+1. `./config/application.{properties|yaml|yml|toml|tml}`
+2. `./config/application-{profile}.{properties|yaml|yml|toml|tml}`
+3. Programmatic properties via `app.Property(...)` / `gs.Property(...)`
+4. Environment variables prefixed with `GS_` (lowercased, `_` converted to `.`, e.g. `GS_DB_HOST=127.0.0.1` -> `db.host=127.0.0.1`)
+5. Command-line arguments `-D key=value`, `-Dkey=value`, or `-D key` (defaults to `"true"`)
 
-The default we will try to load all the supported file formats from `./config/`, load according to the following priority levels:
-1. Load `./config/application.{yaml|properties|toml}`.
-2. Load `./config/application-{profiles}.{yaml|properties|toml}`.
-3. Load environment variables starting with `GS_`.
-4. Load command line args of `-D key=value` or `-Dkey=value`.
+#### Built-in Properties
 
-> Note: Explicitly configured empty string values (`""`) override default values (`${key:=default}`). You can configure graceful shutdown timeout for `OnAppStop` via `spring.app.shutdown-timeout` (default `30s`).
+| Property Key                   | Default                                 | Description                                                                 |
+|:-------------------------------|:----------------------------------------|:----------------------------------------------------------------------------|
+| `spring.config.locations`      | `config/`                               | Comma-separated config directories (can be set in layers 3–5)               |
+| `spring.config.profiles`       | `""`                                    | Comma-separated active profiles, e.g. `dev,local` (can be set in layers 3–5)|
+| `spring.config.extensions`     | `.properties,.yaml,.yml,.toml,.tml`     | Supported config file extensions                                            |
+| `spring.config.banner`         | `true`                                  | Whether to print the startup banner                                         |
+| `spring.app.shutdown-timeout`  | `30s`                                   | Default timeout applied to `OnAppStop` when `Stop(ctx)` has no deadline     |
 
-The earlier the configuration is loaded, the lower the priority, which means that it may be overwritten by subsequent configurations with higher priorities.
-
+> Note: Explicitly configured empty strings (`""`) override default values (`${key:=default}`), whereas YAML `null` or omitted values fall back to the default.
 
 ```go
 type DBOptions struct {
@@ -179,7 +253,7 @@ type DbConfig struct {
 }
 ```
 
-The above code can be bound using the following configuration：
+The struct above binds cleanly from the following YAML configuration:
 
 ```yaml
 db:
@@ -197,11 +271,19 @@ db:
     db: db2
 ```
 
-### Property validator
+### Property Validation
 
-`Go-Spring` allows you to register a custom value validator. If the value verification fails, the `Go-Spring` will give an error in the startup stage.
+Go-Spring includes a built-in `expr` tag validator (using `$` for the field value) and also lets you register custom validators via `conf.Register`. Validation runs during property binding and can also be called directly via `conf.ValidateStruct(s)` (recursively validates nested structs, pointers, slices/arrays, and maps).
 
-In this example, we will use [go-validator/validator](https://github.com/go-validator/validator), you can refer to this example to register your custom validator.
+```go
+// Built-in expr validator (no extra registration needed):
+type ServerOptions struct {
+	Port int    `value:"${port:=8080}" expr:"$>=1024 && $<=65535"`
+	Name string `value:"${name}" expr:"len($) > 0"`
+}
+```
+
+You can also plug in third-party validators such as [go-validator/validator](https://github.com/go-validator/validator):
 
 ```go
 package main
@@ -222,7 +304,7 @@ type validatorWrapper struct {
 	validator *validator.Validator
 }
 
-func (v *validatorWrapper) Field(tag string, i interface{}) error {
+func (v *validatorWrapper) Field(tag string, i any) error {
 	if 0 == len(tag) {
 		return nil
 	}
@@ -259,7 +341,7 @@ func main() {
 	gs.Property("db.username", "admin")
 	gs.Property("db.password", "123456")
 	gs.Property("db.ip", "127.0.0.1")
-	gs.Property("db.port", "0") // set db.port=0
+	gs.Property("db.port", "0") // triggers validation failure
 	gs.Property("db.db", "test")
 
 	gs.Object(new(MysqlDatabase))
@@ -269,16 +351,15 @@ func main() {
 	}
 }
 
-//
 // Output:
-// panic: container refresh failed
-// ↳object bean "main/main.MysqlDatabase:MysqlDatabase" /projects/go-project/gocase/validator/main.go:58
-// ↳bind MysqlDatabase.Options error: validate MysqlDatabase.Options.Port error: less than min
+// panic: container refresh failed: validate MysqlDatabase.Options.Port error: less than min
+// main.MysqlDatabase.Options
+// 	/projects/go-project/gocase/validator/main.go:58
 ```
 
-### Dynamic property
+### Dynamic Properties
 
-Allows dynamically refresh properties during runtime, not only supporting basic data types, but also structures, slices, and Map types.
+`dync` provides concurrency-safe, transactional runtime property refreshing (if any field fails to bind/validate during `Refresh`, all fields roll back atomically). Available types include `dync.Bool`, `dync.Int32`, `dync.Int64`, `dync.Uint32`, `dync.Uint64`, `dync.Float32`, `dync.Float64`, `dync.String`, `dync.Duration`, `dync.Time`, `dync.Array[T]`, `dync.Map[K, V]`, and generic `dync.Value[T]`.
 
 ```go
 package main
@@ -316,20 +397,20 @@ type Server struct {
 
 func (s *Server) OnInit(ctx context.Context) error {
 
-	props := gs.FromContext(ctx).(gs.Container).Properties()
+	props := gs.Properties()
 
 	http.HandleFunc("/server/status/open", func(writer http.ResponseWriter, request *http.Request) {
-		props.Set("server.open", "true")
+		_ = props.Set("server.open", "true")
 		s.Logger.Info("server opened")
 	})
 
 	http.HandleFunc("/server/status/close", func(writer http.ResponseWriter, request *http.Request) {
-		props.Set("server.open", "false")
+		_ = props.Set("server.open", "false")
 		s.Logger.Info("server closed")
 	})
 
 	go func() {
-		http.ListenAndServe(":7878", nil)
+		_ = http.ListenAndServe(":7878", nil)
 	}()
 
 	return nil
@@ -346,7 +427,7 @@ func main() {
 }
 
 // Output:
-// 
+//
 // $ curl http://127.0.0.1:7878/server/status
 // server running
 //
@@ -361,9 +442,9 @@ func main() {
 // server running
 ```
 
-### Structured logger
+### Structured Logger
 
-Automatically injects named logger, the logger library powered by the std [slog](https://pkg.go.dev/log/slog).
+Automatically injects named loggers backed by Go's standard [log/slog](https://pkg.go.dev/log/slog). Loggers can be registered globally via `gs.SetLogger` or scoped to an individual `App` via `gs.WithLogger` / `app.SetLogger`.
 
 ```go
 package main
@@ -421,7 +502,7 @@ func init() {
 				logWriter = file
 			}
 
-			// combine to console
+			// combine with console
 			if logger.Console {
 				if logWriter != io.Discard {
 					logWriter = io.MultiWriter(os.Stdout, logWriter)
@@ -430,21 +511,21 @@ func init() {
 				}
 			}
 
-			// update logger output level
-			var lever slog.LevelVar
+			// configure logger level
+			var level slog.LevelVar
 			switch strings.ToLower(logger.Level) {
 			case "info":
-				lever.Set(slog.LevelInfo)
+				level.Set(slog.LevelInfo)
 			case "warn":
-				lever.Set(slog.LevelWarn)
+				level.Set(slog.LevelWarn)
 			case "error":
-				lever.Set(slog.LevelError)
+				level.Set(slog.LevelError)
 			default:
-				lever.Set(slog.LevelDebug)
+				level.Set(slog.LevelDebug)
 			}
 
 			// register logger to go-spring
-			gs.SetLogger(name, slog.New(slog.NewJSONHandler(logWriter, &slog.HandlerOptions{Level: &lever})), logger.Primary)
+			gs.SetLogger(name, slog.New(slog.NewJSONHandler(logWriter, &slog.HandlerOptions{Level: &level})), logger.Primary)
 		}
 	})
 }
@@ -484,47 +565,74 @@ func main() {
 	}
 }
 
-// Output: 
-// {"time":"2023-10-27T12:10:14.8040121+08:00","level":"INFO","msg":"hello primary logger","logger":"app"}
-// {"time":"2023-10-27T12:10:14.8040121+08:00","level":"INFO","msg":"hello system logger","logger":"sys"}
-// {"time":"2023-10-27T12:10:14.8040121+08:00","level":"INFO","msg":"hello trace logger","logger":"trace"}
+// Output:
+// {"time":"2026-01-01T12:10:14.8040121+08:00","level":"INFO","msg":"hello primary logger","logger":"app"}
+// {"time":"2026-01-01T12:10:14.8040121+08:00","level":"INFO","msg":"hello system logger","logger":"sys"}
+// {"time":"2026-01-01T12:10:14.8040121+08:00","level":"INFO","msg":"hello trace logger","logger":"trace"}
 ```
 
-### Dependent order event
+### Dependency-Ordered Lifecycle & Events
 
-Initialization and deinitialization based on dependency order, everything will be executed as expected.
+Beans can implement lifecycle interfaces (or register hooks via `.Init(...)` / `.Destroy(...)`):
+
+```go
+type BeanInit interface {
+	OnInit(ctx context.Context) error
+}
+
+type BeanDestroy interface {
+	OnDestroy()
+}
+
+type AppEvent interface {
+	OnAppStart(ctx context.Context)
+	OnAppStop(ctx context.Context)
+}
+```
+
+Execution order follows the resolved dependency graph:
+1. **Startup**: `Init` / `OnInit` in dependency order -> `OnAppStart` in dependency order. If any bean fails during `Refresh`, already-initialized beans are automatically destroyed in reverse order.
+2. **Shutdown**: `OnAppStop` in reverse dependency order (bounded by `spring.app.shutdown-timeout` if caller context has no deadline) -> cancel & wait for `gs.Go` goroutines -> `Destroy` / `OnDestroy` in reverse dependency order.
 
 ![order](event.svg)
 
-### Project layout
+### Web Starter
 
-This is the recommended basic layout for a `Go-Spring` application project, As your project grows keep in mind that it'll be important to make sure your code is well structured otherwise you'll end up with a messy code with lots of hidden dependencies and global state.
+Import `_ "go-spring.dev/spring/web/starter"` to enable the built-in HTTP server starter (powered by `go-spring.dev/web`). When `http.addr` is configured, it automatically registers a primary `web.Router` and `*web.Server`, hooks `conf.ValidateStruct` into `web/binding`, starts the server on `OnAppStart`, and gracefully shuts it down on `OnAppStop`.
 
-> If you are trying to learn Go or if you are building a simple project for yourself this project layout is an overkill.
+```go
+import _ "go-spring.dev/spring/web/starter"
+```
+
+### Project Layout
+
+This is the recommended layout for a medium-to-large `Go-Spring` application. Keeping packages well-structured helps avoid hidden dependencies and tangled global state as your codebase grows.
+
+> If you are learning Go or building a small tool, a simpler flat layout is completely fine.
 
 ```
 |-- cmd                             # main applications for this project.
 |   |-- bizapp                      # your business app.
-|       ` main.go                   # main entrypoint.
-|-- config                          # the root directory of the configuration file.
+|       `-- main.go                 # main entrypoint.
+|-- config                          # root directory of configuration files.
 |   |-- application.yaml            # default configs.
-|   `-- application-dev.yaml        # business configs.
-|-- pkg                             # allowed use by external applications.
+|   `-- application-dev.yaml        # environment-specific configs.
+|-- pkg                             # packages reusable by external applications.
 |   |-- internal                    # private library code of pkg.
-|   |-- api                         # protocol definition files (e.g, .proto).
-|   |-- common                      # commom code pacakge.
-|   |-- infra                       # infrastructure code pacakge.
-|   |-- services                    # the root directory of the service implementation.
+|   |-- api                         # protocol definition files (e.g. .proto).
+|   |-- common                      # common code package.
+|   |-- infra                       # infrastructure code package.
+|   |-- services                    # service implementations.
 |       |-- a-service               # implement service a.
 |       |-- b-service               # implement service b.
 |       `-- c-service               # implement service c.
 |-- docs                            # design and user documents.
-|-- tools                           # supporting tools for this project (e.g, protoc).
-|-- scripts                         # scripts to perform various build, install, analysis, etc operations.
+|-- tools                           # supporting tools for this project (e.g. protoc).
+|-- scripts                         # build, install, and analysis scripts.
 `-- Makefile                        # Makefile.
 ```
 
-This is a recommended code of `main.go`.
+Recommended `main.go`:
 
 ```go
 package main
@@ -569,19 +677,20 @@ func main() {
 		},
 	}
 
-	cliApp.Action = func(context *cli.Context) error {
-		gs.Setenv("GS_SPRING_CONFIG_LOCATIONS", strings.Join(context.StringSlice("config"), ","))
-		gs.Setenv("GS_SPRING_CONFIG_PROFILES", context.String("profile"))
-		return gs.Run()
+	cliApp.Action = func(c *cli.Context) error {
+		gs.Property("spring.config.locations", strings.Join(c.StringSlice("config"), ","))
+		if profile := c.String("profile"); profile != "" {
+			gs.Property("spring.config.profiles", profile)
+		}
+		return gs.RunContext(c.Context)
 	}
 
 	if err := cliApp.Run(os.Args); nil != err {
 		panic(err)
 	}
 }
-
 ```
 
 ### License
 
-The `Go-Spring` is released under version 2.0 of the Apache License.
+`Go-Spring` is released under version 2.0 of the Apache License.
