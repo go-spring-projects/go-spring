@@ -17,14 +17,14 @@
 package toml
 
 import (
-	"github.com/pelletier/go-toml"
+	"github.com/pelletier/go-toml/v2"
 )
 
 // Read parses []byte in the toml format into map.
 func Read(b []byte) (map[string]interface{}, error) {
-	tree, err := toml.LoadBytes(b)
-	if err != nil {
+	m := make(map[string]interface{})
+	if err := toml.Unmarshal(b, &m); err != nil {
 		return nil, err
 	}
-	return tree.ToMap(), nil
+	return m, nil
 }

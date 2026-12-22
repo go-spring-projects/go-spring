@@ -7,7 +7,7 @@ package assert
 import (
 	reflect "reflect"
 
-	gomock "github.com/golang/mock/gomock"
+	gomock "go.uber.org/mock/gomock"
 )
 
 // MockT is a mock of T interface.

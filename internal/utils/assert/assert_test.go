@@ -23,7 +23,7 @@ import (
 	"io"
 	"testing"
 
-	"github.com/golang/mock/gomock"
+	"go.uber.org/mock/gomock"
 )
 
 func runCase(t *testing.T, f func(g *MockT)) {

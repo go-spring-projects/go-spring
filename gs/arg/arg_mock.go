@@ -8,7 +8,7 @@ import (
 	reflect "reflect"
 
 	cond "go-spring.dev/spring/gs/cond"
-	gomock "github.com/golang/mock/gomock"
+	gomock "go.uber.org/mock/gomock"
 )
 
 // MockContext is a mock of Context interface.
