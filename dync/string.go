@@ -43,13 +43,21 @@ func (x *String) Value() string {
 	return ""
 }
 
-// OnRefresh refreshes the stored value.
-func (x *String) OnRefresh(p *conf.Properties, param conf.BindParam) error {
+func (x *String) prepare(p *conf.Properties, param conf.BindParam) (func(), error) {
 	var s string
 	if err := p.Bind(&s, conf.Param(param)); err != nil {
+		return nil, err
+	}
+	return func() { x.v.Store(s) }, nil
+}
+
+// OnRefresh refreshes the stored value.
+func (x *String) OnRefresh(p *conf.Properties, param conf.BindParam) error {
+	commit, err := x.prepare(p, param)
+	if err != nil {
 		return err
 	}
-	x.v.Store(s)
+	commit()
 	return nil
 }
 

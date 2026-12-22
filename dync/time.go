@@ -44,13 +44,21 @@ func (x *Time) Value() time.Time {
 	return time.Time{}
 }
 
-// OnRefresh refreshes the stored value.
-func (x *Time) OnRefresh(p *conf.Properties, param conf.BindParam) error {
+func (x *Time) prepare(p *conf.Properties, param conf.BindParam) (func(), error) {
 	var t time.Time
 	if err := p.Bind(&t, conf.Param(param)); err != nil {
+		return nil, err
+	}
+	return func() { x.v.Store(t) }, nil
+}
+
+// OnRefresh refreshes the stored value.
+func (x *Time) OnRefresh(p *conf.Properties, param conf.BindParam) error {
+	commit, err := x.prepare(p, param)
+	if err != nil {
 		return err
 	}
-	x.v.Store(t)
+	commit()
 	return nil
 }
 

@@ -39,13 +39,21 @@ func (x *Value[T]) Value() *T {
 	return x.v.Load()
 }
 
-// OnRefresh refreshes the stored value.
-func (x *Value[T]) OnRefresh(p *conf.Properties, param conf.BindParam) error {
+func (x *Value[T]) prepare(p *conf.Properties, param conf.BindParam) (func(), error) {
 	var v T
 	if err := p.Bind(&v, conf.Param(param)); nil != err {
+		return nil, err
+	}
+	return func() { x.v.Store(&v) }, nil
+}
+
+// OnRefresh refreshes the stored value.
+func (x *Value[T]) OnRefresh(p *conf.Properties, param conf.BindParam) error {
+	commit, err := x.prepare(p, param)
+	if err != nil {
 		return err
 	}
-	x.v.Store(&v)
+	commit()
 	return nil
 }
 

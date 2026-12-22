@@ -42,13 +42,21 @@ func (x *Map[K, V]) Value() map[K]V {
 	return nil
 }
 
-// OnRefresh refreshes the stored value.
-func (x *Map[K, V]) OnRefresh(p *conf.Properties, param conf.BindParam) error {
+func (x *Map[K, V]) prepare(p *conf.Properties, param conf.BindParam) (func(), error) {
 	var m map[K]V
 	if err := p.Bind(&m, conf.Param(param)); err != nil {
+		return nil, err
+	}
+	return func() { x.v.Store(&m) }, nil
+}
+
+// OnRefresh refreshes the stored value.
+func (x *Map[K, V]) OnRefresh(p *conf.Properties, param conf.BindParam) error {
+	commit, err := x.prepare(p, param)
+	if err != nil {
 		return err
 	}
-	x.v.Store(&m)
+	commit()
 	return nil
 }
 

@@ -18,23 +18,35 @@
 package dync
 
 import (
+	"errors"
 	"reflect"
 	"sort"
 	"strings"
+	"sync"
 	"sync/atomic"
 
 	"go-spring.dev/spring/conf"
 	"go-spring.dev/spring/internal/utils"
 )
 
+// preparable is implemented by built-in dynamic value types to support
+// two-phase atomic refresh (validate/bind all before committing any).
+type preparable interface {
+	prepare(p *conf.Properties, param conf.BindParam) (func(), error)
+}
+
 // A Field represents a refreshable struct field.
 type Field struct {
-	value conf.Value
-	param conf.BindParam
+	value             conf.Value
+	param             conf.BindParam
+	hasPlaceholderTag bool
 }
 
 // Properties refreshes registered fields dynamically and concurrently.
+// Note: custom conf.Value.OnRefresh implementations must not re-enter
+// Properties.Set, Remove, Refresh, or BindValue on the same Properties instance.
 type Properties struct {
+	mu     sync.Mutex
 	value  atomic.Value
 	fields []*Field
 }
@@ -60,6 +72,11 @@ func (p *Properties) Has(key string) bool {
 	return p.load().Has(key)
 }
 
+// Lookup returns key's value and whether it exists.
+func (p *Properties) Lookup(key string) (string, bool) {
+	return p.load().Lookup(key)
+}
+
 // Get returns key's value.
 func (p *Properties) Get(key string, opts ...conf.GetOption) string {
 	return p.load().Get(key, opts...)
@@ -77,37 +94,48 @@ func (p *Properties) Bind(i interface{}, args ...conf.BindArg) error {
 
 // Set refresh properties value by key.
 func (p *Properties) Set(key, value string) error {
-	prop := p.load().Copy()
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	old := p.load()
+	prop := old.Copy()
 	if err := prop.Set(key, value); nil != err {
 		return err
 	}
-	p.value.Store(prop)
-	return p.refreshKeys(prop, []string{key})
+	return p.commitRefresh(old, prop, []string{key})
 }
 
 // Remove delete key from properties.
 func (p *Properties) Remove(key string) error {
-	prop := p.load()
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	old := p.load()
 	coped := conf.New()
-	for _, k := range prop.Keys() {
-		if k != key {
-			if err := coped.Set(k, prop.Get(k)); nil != err {
-				return err
+	removed := []string{key}
+	for _, k := range old.Keys() {
+		if k == key || strings.HasPrefix(k, key+".") || strings.HasPrefix(k, key+"[") {
+			if k != key {
+				removed = append(removed, k)
 			}
+			continue
+		}
+		if err := coped.Set(k, old.Get(k)); nil != err {
+			return err
 		}
 	}
 
-	p.value.Store(coped)
-	return p.refreshKeys(coped, []string{key})
+	return p.commitRefresh(old, coped, removed)
 }
 
 // Refresh refreshes new Properties atomically.
 func (p *Properties) Refresh(prop *conf.Properties) (err error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
 
 	old := p.load()
-	p.value.Store(prop)
-
 	if len(p.fields) == 0 {
+		p.value.Store(prop)
 		return nil
 	}
 
@@ -116,39 +144,133 @@ func (p *Properties) Refresh(prop *conf.Properties) (err error) {
 
 	changes := make(map[string]struct{})
 	{
-		// property value has changed.
+		// property value has changed or added.
 		for _, k := range newKeys {
-			if !old.Has(k) || old.Get(k) != prop.Get(k) {
+			oldVal, oldOK := old.Lookup(k)
+			newVal, _ := prop.Lookup(k)
+			if !oldOK || oldVal != newVal {
 				changes[k] = struct{}{}
 			}
 		}
 		// property key has deleted.
 		for _, k := range oldKeys {
-			if _, ok := changes[k]; !ok {
+			if _, ok := prop.Lookup(k); !ok {
 				changes[k] = struct{}{}
 			}
 		}
 	}
 
-	keys := utils.SortedKeys(changes)
-	return p.refreshKeys(prop, keys)
+	if len(changes) == 0 {
+		p.value.Store(prop)
+		return nil
+	}
+
+	keys := utils.SortedKeysMap(changes)
+	return p.commitRefresh(old, prop, keys)
 }
 
-func (p *Properties) refreshKeys(prop *conf.Properties, keys []string) (err error) {
+func keyMatchesPrefix(key, prefix string) bool {
+	if prefix == "" {
+		return true
+	}
+	s := strings.TrimPrefix(key, prefix)
+	if len(s) == len(key) {
+		return false
+	}
+	return len(s) == 0 || s[0] == '.' || s[0] == '['
+}
 
-	updateIndexes := make(map[int]*Field)
-	for _, key := range keys {
-		for index, field := range p.fields {
-			s := strings.TrimPrefix(key, field.param.Key)
-			if len(s) == len(key) {
+func collectPlaceholderKeys(old, prop *conf.Properties) []string {
+	var keys []string
+	seen := make(map[string]struct{})
+	for _, props := range []*conf.Properties{old, prop} {
+		for _, k := range props.Keys() {
+			if _, ok := seen[k]; ok {
 				continue
 			}
-			if len(s) == 0 || s[0] == '.' || s[0] == '[' {
-				if _, ok := updateIndexes[index]; !ok {
-					updateIndexes[index] = field
-				}
+			if strings.Contains(props.Get(k), "${") {
+				seen[k] = struct{}{}
+				keys = append(keys, k)
 			}
 		}
+	}
+	return keys
+}
+
+func fieldMatchesAnyKey(prefix string, keys []string) bool {
+	for _, k := range keys {
+		if keyMatchesPrefix(k, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+func valueTypeHasPlaceholderTag(v conf.Value) bool {
+	t := reflect.TypeOf(v)
+	if t == nil {
+		return false
+	}
+	m, ok := t.MethodByName("Value")
+	if !ok || m.Type.NumOut() != 1 {
+		return false
+	}
+	return typeHasPlaceholderTag(m.Type.Out(0), make(map[reflect.Type]bool))
+}
+
+func typeHasPlaceholderTag(t reflect.Type, visited map[reflect.Type]bool) bool {
+	for t.Kind() == reflect.Ptr || t.Kind() == reflect.Slice || t.Kind() == reflect.Array || t.Kind() == reflect.Map {
+		t = t.Elem()
+	}
+	if t.Kind() != reflect.Struct {
+		return false
+	}
+	if visited[t] {
+		return false
+	}
+	visited[t] = true
+	for i := 0; i < t.NumField(); i++ {
+		ft := t.Field(i)
+		if tag, ok := ft.Tag.Lookup("value"); ok && tag != "-" {
+			if parsed, err := conf.ParseTag(tag); err == nil && strings.Contains(parsed.Def, "${") {
+				return true
+			}
+		}
+		if typeHasPlaceholderTag(ft.Type, visited) {
+			return true
+		}
+	}
+	return false
+}
+
+func (p *Properties) commitRefresh(old, prop *conf.Properties, keys []string) error {
+	if len(p.fields) == 0 {
+		p.value.Store(prop)
+		return nil
+	}
+
+	var placeholderKeys []string
+	if len(keys) > 0 {
+		placeholderKeys = collectPlaceholderKeys(old, prop)
+	}
+
+	updateIndexes := make(map[int]*Field)
+	for index, field := range p.fields {
+		if len(keys) > 0 && (field.param.Key == "" || field.hasPlaceholderTag || fieldMatchesAnyKey(field.param.Key, placeholderKeys)) {
+			updateIndexes[index] = field
+			continue
+		}
+		for _, key := range keys {
+			if keyMatchesPrefix(key, field.param.Key) {
+				updateIndexes[index] = field
+				break
+			}
+		}
+	}
+
+	if len(updateIndexes) == 0 {
+		p.value.Store(prop)
+		return nil
 	}
 
 	updateFields := make([]*Field, 0, len(updateIndexes))
@@ -163,23 +285,66 @@ func (p *Properties) refreshKeys(prop *conf.Properties, keys []string) (err erro
 		}
 	}
 
-	return p.refreshFields(prop, updateFields)
+	return p.refreshFields(old, prop, updateFields)
 }
 
-func (p *Properties) refreshFields(prop *conf.Properties, fields []*Field) error {
+func (p *Properties) refreshFields(old, prop *conf.Properties, fields []*Field) error {
+	type preparedItem struct {
+		field  *Field
+		commit func()
+	}
+
+	prepared := make([]preparedItem, 0, len(fields))
+	var custom []*Field
+
+	// Phase 1: prepare all built-in fields without mutating any state.
 	for _, f := range fields {
-		err := f.value.OnRefresh(prop, f.param)
-		if err != nil {
-			return err
+		if pv, ok := f.value.(preparable); ok {
+			commit, err := pv.prepare(prop, f.param)
+			if err != nil {
+				return err
+			}
+			prepared = append(prepared, preparedItem{field: f, commit: commit})
+		} else {
+			custom = append(custom, f)
 		}
+	}
+
+	// Phase 2: refresh any custom conf.Value fields; rollback in reverse order on failure.
+	var updatedCustom []*Field
+	for _, f := range custom {
+		if err := f.value.OnRefresh(prop, f.param); err != nil {
+			errs := []error{err}
+			for i := len(updatedCustom) - 1; i >= 0; i-- {
+				u := updatedCustom[i]
+				if rbErr := u.value.OnRefresh(old, u.param); rbErr != nil {
+					errs = append(errs, rbErr)
+				}
+			}
+			return errors.Join(errs...)
+		}
+		updatedCustom = append(updatedCustom, f)
+	}
+
+	// Phase 3: commit properties snapshot and all prepared fields atomically.
+	p.value.Store(prop)
+	for _, item := range prepared {
+		item.commit()
 	}
 	return nil
 }
 
-// BindValue binds properties to a value.
+// BindValue binds properties to a value using a single consistent snapshot.
 func (p *Properties) BindValue(v reflect.Value, param conf.BindParam) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	snap := p.load()
+	filter := func(i interface{}, subParam conf.BindParam) (bool, error) {
+		return p.bindValueLocked(snap, i, subParam)
+	}
 	if v.Kind() == reflect.Ptr {
-		ok, err := p.bindValue(v.Interface(), param)
+		ok, err := filter(v.Interface(), param)
 		if err != nil {
 			return err
 		}
@@ -187,24 +352,25 @@ func (p *Properties) BindValue(v reflect.Value, param conf.BindParam) error {
 			return nil
 		}
 	}
-	return conf.BindValue(p.load(), v.Elem(), v.Elem().Type(), param, p.bindValue)
+	return conf.BindValue(snap, v.Elem(), v.Elem().Type(), param, filter)
 }
 
-func (p *Properties) bindValue(i interface{}, param conf.BindParam) (bool, error) {
+func (p *Properties) bindValueLocked(snap *conf.Properties, i interface{}, param conf.BindParam) (bool, error) {
 
 	v, ok := i.(conf.Value)
 	if !ok {
 		return false, nil
 	}
 
-	err := v.OnRefresh(p.load(), param)
+	err := v.OnRefresh(snap, param)
 	if err != nil {
 		return false, err
 	}
 
 	p.fields = append(p.fields, &Field{
-		value: v,
-		param: param,
+		value:             v,
+		param:             param,
+		hasPlaceholderTag: strings.Contains(param.Tag.Def, "${") || valueTypeHasPlaceholderTag(v),
 	})
 	return true, nil
 }

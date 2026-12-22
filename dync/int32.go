@@ -40,13 +40,21 @@ func (x *Int32) Value() int32 {
 	return x.v.Load()
 }
 
-// OnRefresh refreshes the stored value.
-func (x *Int32) OnRefresh(p *conf.Properties, param conf.BindParam) error {
+func (x *Int32) prepare(p *conf.Properties, param conf.BindParam) (func(), error) {
 	var i int32
 	if err := p.Bind(&i, conf.Param(param)); err != nil {
+		return nil, err
+	}
+	return func() { x.v.Store(i) }, nil
+}
+
+// OnRefresh refreshes the stored value.
+func (x *Int32) OnRefresh(p *conf.Properties, param conf.BindParam) error {
+	commit, err := x.prepare(p, param)
+	if err != nil {
 		return err
 	}
-	x.v.Store(i)
+	commit()
 	return nil
 }
 

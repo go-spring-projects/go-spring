@@ -41,13 +41,21 @@ func (x *Float32) Value() float32 {
 	return math.Float32frombits(x.v.Load())
 }
 
-// OnRefresh refreshes the stored value.
-func (x *Float32) OnRefresh(p *conf.Properties, param conf.BindParam) error {
+func (x *Float32) prepare(p *conf.Properties, param conf.BindParam) (func(), error) {
 	var f float32
 	if err := p.Bind(&f, conf.Param(param)); err != nil {
+		return nil, err
+	}
+	return func() { x.v.Store(math.Float32bits(f)) }, nil
+}
+
+// OnRefresh refreshes the stored value.
+func (x *Float32) OnRefresh(p *conf.Properties, param conf.BindParam) error {
+	commit, err := x.prepare(p, param)
+	if err != nil {
 		return err
 	}
-	x.v.Store(math.Float32bits(f))
+	commit()
 	return nil
 }
 

@@ -42,13 +42,21 @@ func (x *Array[T]) Value() []T {
 	return []T{}
 }
 
-// OnRefresh refreshes the stored value.
-func (x *Array[T]) OnRefresh(p *conf.Properties, param conf.BindParam) error {
+func (x *Array[T]) prepare(p *conf.Properties, param conf.BindParam) (func(), error) {
 	var array []T
 	if err := p.Bind(&array, conf.Param(param)); err != nil {
+		return nil, err
+	}
+	return func() { x.v.Store(&array) }, nil
+}
+
+// OnRefresh refreshes the stored value.
+func (x *Array[T]) OnRefresh(p *conf.Properties, param conf.BindParam) error {
+	commit, err := x.prepare(p, param)
+	if err != nil {
 		return err
 	}
-	x.v.Store(&array)
+	commit()
 	return nil
 }
 

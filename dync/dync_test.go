@@ -18,8 +18,13 @@ package dync
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"reflect"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"go-spring.dev/spring/conf"
 	"go-spring.dev/spring/internal/utils/assert"
@@ -155,4 +160,208 @@ func TestDynamic(t *testing.T) {
 		assert.False(t, exists)
 	})
 
+	t.Run("all dynamic types store and marshal", func(t *testing.T) {
+		var b Bool
+		b.Store(true)
+		assert.True(t, b.Value())
+
+		var i32 Int32
+		i32.Store(-32)
+		assert.Equal(t, i32.Value(), int32(-32))
+
+		var i64 Int64
+		i64.Store(-64)
+		assert.Equal(t, i64.Value(), int64(-64))
+
+		var u32 Uint32
+		u32.Store(32)
+		assert.Equal(t, u32.Value(), uint32(32))
+
+		var u64 Uint64
+		u64.Store(64)
+		assert.Equal(t, u64.Value(), uint64(64))
+
+		var f32 Float32
+		f32.Store(1.5)
+		assert.Equal(t, f32.Value(), float32(1.5))
+
+		var f64 Float64
+		f64.Store(2.5)
+		assert.Equal(t, f64.Value(), float64(2.5))
+
+		var s String
+		assert.Equal(t, s.Value(), "")
+		s.Store("hello")
+		assert.Equal(t, s.Value(), "hello")
+
+		var d Duration
+		d.Store(5 * time.Second)
+		assert.Equal(t, d.Value(), 5*time.Second)
+
+		var tm Time
+		assert.True(t, tm.Value().IsZero())
+		now := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+		tm.Store(now)
+		assert.Equal(t, tm.Value(), now)
+
+		type custom struct{ X int }
+		var v Value[custom]
+		assert.Nil(t, v.Value())
+		v.Store(&custom{X: 7})
+		assert.Equal(t, v.Value().X, 7)
+		jb, err := json.Marshal(&v)
+		assert.Nil(t, err)
+		assert.Equal(t, string(jb), `{"X":7}`)
+	})
+
+	t.Run("rollback on failed refresh and set", func(t *testing.T) {
+		p, cfg, err := newTest()
+		assert.Nil(t, err)
+		assert.Nil(t, p.Set("int", "4"))
+		assert.Nil(t, p.Set("float", "2.5"))
+
+		// Refresh fails validation on int=9; float and properties snapshot must stay rolled back.
+		err = p.Refresh(assert.Must(conf.Map(map[string]interface{}{
+			"int":   9,
+			"float": 9.9,
+		})))
+		assert.Error(t, err, "validate failed")
+		assert.Equal(t, cfg.Int.Value(), int64(4))
+		assert.Equal(t, cfg.Float.Value(), 2.5)
+		assert.Equal(t, p.Get("int"), "4")
+		assert.Equal(t, p.Get("float"), "2.5")
+
+		// Set fails validation on int=9; properties snapshot stays at "4".
+		err = p.Set("int", "9")
+		assert.Error(t, err, "validate failed")
+		assert.Equal(t, cfg.Int.Value(), int64(4))
+		assert.Equal(t, p.Get("int"), "4")
+	})
+
+	t.Run("unchanged fields not refreshed, placeholder and root refresh work", func(t *testing.T) {
+		p := New()
+		assert.Nil(t, p.Refresh(assert.Must(conf.Map(map[string]interface{}{
+			"base":   "v1",
+			"target": "${base}",
+			"other":  "x",
+		}))))
+
+		var target String
+		var param conf.BindParam
+		assert.Nil(t, param.BindTag("${target}", ""))
+		assert.Nil(t, p.BindValue(reflect.ValueOf(&target), param))
+		assert.Equal(t, target.Value(), "v1")
+
+		// Updating indirect referenced key "base" refreshes "target".
+		assert.Nil(t, p.Set("base", "v2"))
+		assert.Equal(t, target.Value(), "v2")
+
+		// Root-bound struct refreshes when any child key updates.
+		type rootCfg struct {
+			Base string `value:"${base}"`
+		}
+		var rootVal Value[rootCfg]
+		var rootParam conf.BindParam
+		assert.Nil(t, rootParam.BindTag("${}", ""))
+		assert.Nil(t, p.BindValue(reflect.ValueOf(&rootVal), rootParam))
+		assert.Equal(t, rootVal.Value().Base, "v2")
+
+		assert.Nil(t, p.Set("base", "v3"))
+		assert.Equal(t, rootVal.Value().Base, "v3")
+
+		// Non-root dync.Value[Struct] whose inner struct field default tag references ${global.host}
+		type subCfg struct {
+			Host string `value:"${host:=${global.host}}"`
+		}
+		assert.Nil(t, p.Set("global.host", "h1.local"))
+		var subVal Value[subCfg]
+		var subParam conf.BindParam
+		assert.Nil(t, subParam.BindTag("${sub}", ""))
+		assert.Nil(t, p.BindValue(reflect.ValueOf(&subVal), subParam))
+		assert.Equal(t, subVal.Value().Host, "h1.local")
+
+		assert.Nil(t, p.Set("global.host", "h2.local"))
+		assert.Equal(t, subVal.Value().Host, "h2.local")
+	})
+
+	t.Run("custom conf.Value only refreshes on actual change and rolls back on error", func(t *testing.T) {
+		p := New()
+		assert.Nil(t, p.Refresh(assert.Must(conf.Map(map[string]interface{}{
+			"a": "1",
+			"b": "1",
+		}))))
+
+		va := &countingCustomValue{}
+		vb := &countingCustomValue{failOn: "bad"}
+
+		var pa, pb conf.BindParam
+		assert.Nil(t, pa.BindTag("${a}", ""))
+		assert.Nil(t, pb.BindTag("${b}", ""))
+		assert.Nil(t, p.BindValue(reflect.ValueOf(va), pa))
+		assert.Nil(t, p.BindValue(reflect.ValueOf(vb), pb))
+		assert.Equal(t, va.refreshes.Load(), int32(1))
+		assert.Equal(t, vb.refreshes.Load(), int32(1))
+
+		// Changing only "a" must NOT trigger refresh on "b".
+		assert.Nil(t, p.Refresh(assert.Must(conf.Map(map[string]interface{}{
+			"a": "2",
+			"b": "1",
+		}))))
+		assert.Equal(t, va.refreshes.Load(), int32(2))
+		assert.Equal(t, vb.refreshes.Load(), int32(1))
+
+		// Failing custom value "b" rolls back "a" and properties snapshot.
+		err := p.Refresh(assert.Must(conf.Map(map[string]interface{}{
+			"a": "3",
+			"b": "bad",
+		})))
+		assert.Error(t, err, "custom fail")
+		assert.Equal(t, va.current, "2")
+		assert.Equal(t, p.Get("a"), "2")
+		assert.Equal(t, p.Get("b"), "1")
+	})
+
+	t.Run("concurrent Set and Get have no lost updates or races", func(t *testing.T) {
+		p := New()
+		const workers = 16
+		var wg sync.WaitGroup
+		for i := 0; i < workers; i++ {
+			wg.Add(1)
+			go func(idx int) {
+				defer wg.Done()
+				k := fmt.Sprintf("k%d", idx)
+				v := fmt.Sprintf("v%d", idx)
+				assert.Nil(t, p.Set(k, v))
+				_ = p.Get(k)
+				_, _ = p.Lookup(k)
+			}(i)
+		}
+		wg.Wait()
+
+		for i := 0; i < workers; i++ {
+			k := fmt.Sprintf("k%d", i)
+			v := fmt.Sprintf("v%d", i)
+			assert.Equal(t, p.Get(k), v)
+		}
+	})
+
+}
+
+type countingCustomValue struct {
+	refreshes atomic.Int32
+	failOn    string
+	current   string
+}
+
+func (c *countingCustomValue) OnRefresh(p *conf.Properties, param conf.BindParam) error {
+	c.refreshes.Add(1)
+	var s string
+	if err := p.Bind(&s, conf.Param(param)); err != nil {
+		return err
+	}
+	if c.failOn != "" && s == c.failOn {
+		return errors.New("custom fail")
+	}
+	c.current = s
+	return nil
 }
