@@ -22,11 +22,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"reflect"
 	"runtime"
 	"runtime/debug"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -114,6 +116,7 @@ type tempContainer struct {
 	beansByName     map[string][]*BeanDefinition
 	beansByType     map[reflect.Type][]*BeanDefinition
 	mapOfOnProperty map[string]any
+	condReport      *condReport
 }
 
 var _ Context = (*container)(nil)
@@ -144,6 +147,7 @@ type container struct {
 	properties              *dync.Properties
 	contextAware            atomic.Bool
 	allowCircularReferences bool
+	reportOut               io.Writer
 }
 
 // New make a IoC container.
@@ -510,14 +514,25 @@ func (c *container) Refresh() (err error) {
 	c.state = Refreshing
 	c.setLogger(c.lookupLogger(""))
 
+	if debug, _ := strconv.ParseBool(c.properties.Get("spring.debug")); debug {
+		c.condReport = newCondReport(c.activeProfiles())
+	}
+
 	for _, b := range c.beans {
 		c.registerBean(b)
 	}
 
 	for _, b := range c.beans {
 		if err = c.resolveBean(b); err != nil {
+			if c.condReport != nil {
+				c.condReport.writeTo(c.reportOut)
+			}
 			return err
 		}
+	}
+
+	if c.condReport != nil {
+		c.condReport.writeTo(c.reportOut)
 	}
 
 	beansById := make(map[string]*BeanDefinition)
@@ -634,6 +649,9 @@ func (c *container) resolveBean(b *BeanDefinition) error {
 				return errors.New(msg)
 			} else if n == 0 {
 				b.status = Deleted
+				if c.condReport != nil {
+					c.condReport.recordFilter(b, fmt.Sprintf("parent bean missing (%v)", selector))
+				}
 				return nil
 			}
 		}
@@ -644,11 +662,17 @@ func (c *container) resolveBean(b *BeanDefinition) error {
 			return err
 		} else if !ok {
 			b.status = Deleted
+			if c.condReport != nil {
+				c.condReport.recordFilter(b, fmt.Sprintf("%s did not match", formatCond(b.cond)))
+			}
 			return nil
 		}
 	}
 
 	b.status = Resolved
+	if c.condReport != nil {
+		c.condReport.recordMatch(b)
+	}
 	return nil
 }
 

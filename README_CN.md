@@ -235,6 +235,7 @@ Go-Spring 默认从 `./config/` 加载 `.properties`、`.yaml`/`.yml`、`.toml`/
 | `spring.config.profiles`       | `""`                                    | 逗号分隔的激活 profile，如 `dev,local`（可在第 3–5 层设置）    |
 | `spring.config.extensions`     | `.properties,.yaml,.yml,.toml,.tml`     | 支持加载的配置文件后缀                                         |
 | `spring.config.banner`         | `true`                                  | 是否打印启动 Banner                                            |
+| `spring.debug`                 | `false`                                 | 启动时打印条件过滤诊断报告（可通过 `GS_SPRING_DEBUG=true` 开启）|
 | `spring.app.shutdown-timeout`  | `30s`                                   | `Stop(ctx)` 未带 deadline 时 `OnAppStop` 的默认优雅停机超时    |
 
 > 说明：显式配置的空字符串（`""`）会优先覆盖默认值（`${key:=default}`）；YAML 中的 `null` 或缺省值则会回退到默认值。

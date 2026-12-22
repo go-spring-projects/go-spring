@@ -22,6 +22,7 @@ package cond
 import (
 	"errors"
 	"fmt"
+	"reflect"
 	"strconv"
 	"strings"
 	"sync"
@@ -70,8 +71,38 @@ type Condition interface {
 
 type FuncCond func(ctx Context) (bool, error)
 
+func formatCondition(c Condition) string {
+	if c == nil {
+		return "<nil>"
+	}
+	if s, ok := c.(fmt.Stringer); ok {
+		return s.String()
+	}
+	return fmt.Sprintf("%T", c)
+}
+
+func formatSelector(selector BeanSelector) string {
+	switch s := selector.(type) {
+	case string:
+		return fmt.Sprintf("%q", s)
+	case BeanDefinition:
+		return s.ID()
+	case reflect.Type:
+		return s.String()
+	default:
+		if selector == nil {
+			return "<nil>"
+		}
+		return utils.TypeName(selector)
+	}
+}
+
 func (c FuncCond) Matches(ctx Context) (bool, error) {
 	return c(ctx)
+}
+
+func (c FuncCond) String() string {
+	return "OnMatches(func)"
 }
 
 // OK returns a Condition that always returns true.
@@ -94,6 +125,10 @@ func Not(c Condition) Condition {
 func (c *not) Matches(ctx Context) (bool, error) {
 	ok, err := c.c.Matches(ctx)
 	return !ok, err
+}
+
+func (c *not) String() string {
+	return fmt.Sprintf("Not(%s)", formatCondition(c.c))
 }
 
 // onProperty is a Condition that checks a property and its value.
@@ -153,6 +188,19 @@ func (c *onProperty) Matches(ctx Context) (bool, error) {
 	return b, nil
 }
 
+func (c *onProperty) String() string {
+	var sb strings.Builder
+	fmt.Fprintf(&sb, "OnProperty(%q", c.name)
+	if c.havingValue != "" {
+		fmt.Fprintf(&sb, ", having=%q", c.havingValue)
+	}
+	if c.matchIfMissing {
+		sb.WriteString(", matchIfMissing=true")
+	}
+	sb.WriteByte(')')
+	return sb.String()
+}
+
 // onMissingProperty is a Condition that returns true when a property doesn't exist.
 type onMissingProperty struct {
 	name string
@@ -160,6 +208,10 @@ type onMissingProperty struct {
 
 func (c *onMissingProperty) Matches(ctx Context) (bool, error) {
 	return !ctx.Has(c.name), nil
+}
+
+func (c *onMissingProperty) String() string {
+	return fmt.Sprintf("OnMissingProperty(%q)", c.name)
 }
 
 // onBean is a Condition that returns true when finding more than one beans.
@@ -172,6 +224,10 @@ func (c *onBean) Matches(ctx Context) (bool, error) {
 	return len(beans) > 0, err
 }
 
+func (c *onBean) String() string {
+	return fmt.Sprintf("OnBean(%s)", formatSelector(c.selector))
+}
+
 // onMissingBean is a Condition that returns true when finding no beans.
 type onMissingBean struct {
 	selector BeanSelector
@@ -182,6 +238,10 @@ func (c *onMissingBean) Matches(ctx Context) (bool, error) {
 	return len(beans) == 0, err
 }
 
+func (c *onMissingBean) String() string {
+	return fmt.Sprintf("OnMissingBean(%s)", formatSelector(c.selector))
+}
+
 // onSingleBean is a Condition that returns true when finding only one bean.
 type onSingleBean struct {
 	selector BeanSelector
@@ -190,6 +250,10 @@ type onSingleBean struct {
 func (c *onSingleBean) Matches(ctx Context) (bool, error) {
 	beans, err := ctx.Find(c.selector)
 	return len(beans) == 1, err
+}
+
+func (c *onSingleBean) String() string {
+	return fmt.Sprintf("OnSingleBean(%s)", formatSelector(c.selector))
 }
 
 // onExpression is a Condition that returns true when an expression returns true.
@@ -262,6 +326,10 @@ func (c *onExpression) Matches(ctx Context) (bool, error) {
 	return b, nil
 }
 
+func (c *onExpression) String() string {
+	return fmt.Sprintf("OnExpression(%q)", c.expression)
+}
+
 // onProfile is a Condition that returns true when any active profile in
 // "spring.config.profiles" (comma-separated string or YAML/TOML array) matches profile.
 type onProfile struct {
@@ -297,6 +365,10 @@ func (c *onProfile) Matches(ctx Context) (bool, error) {
 	return false, nil
 }
 
+func (c *onProfile) String() string {
+	return fmt.Sprintf("OnProfile(%q)", c.profile)
+}
+
 // Operator defines operation between conditions, including Or、And、None.
 type Operator int
 
@@ -305,6 +377,19 @@ const (
 	And  = Operator(2) // all conditions must be met.
 	None = Operator(3) // all conditions must be not met.
 )
+
+func (op Operator) String() string {
+	switch op {
+	case Or:
+		return "OR"
+	case And:
+		return "AND"
+	case None:
+		return "NONE"
+	default:
+		return fmt.Sprintf("OP(%d)", op)
+	}
+}
 
 // group is a Condition implemented by operation of Condition(s).
 type group struct {
@@ -356,6 +441,14 @@ func (g *group) Matches(ctx Context) (bool, error) {
 	return false, fmt.Errorf("error condition operator %d", g.op)
 }
 
+func (g *group) String() string {
+	parts := make([]string, len(g.cond))
+	for i, c := range g.cond {
+		parts[i] = formatCondition(c)
+	}
+	return fmt.Sprintf("%s(%s)", g.op, strings.Join(parts, ", "))
+}
+
 // node is a Condition implemented by link of Condition(s).
 type node struct {
 	cond Condition
@@ -398,6 +491,16 @@ func (n *node) Matches(ctx Context) (bool, error) {
 	return false, fmt.Errorf("error condition operator %d", n.op)
 }
 
+func (n *node) String() string {
+	if n.cond == nil {
+		return ""
+	}
+	if n.next == nil || n.next.cond == nil {
+		return formatCondition(n.cond)
+	}
+	return fmt.Sprintf("(%s %s %s)", formatCondition(n.cond), n.op, n.next.String())
+}
+
 // conditional is a Condition implemented by link of Condition(s).
 type conditional struct {
 	head *node
@@ -412,6 +515,10 @@ func New() *conditional {
 
 func (c *conditional) Matches(ctx Context) (bool, error) {
 	return c.head.Matches(ctx)
+}
+
+func (c *conditional) String() string {
+	return c.head.String()
 }
 
 // Or sets a Or operator.

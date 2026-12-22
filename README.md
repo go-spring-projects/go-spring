@@ -235,6 +235,7 @@ Go-Spring loads `.properties`, `.yaml`/`.yml`, and `.toml`/`.tml` files from `./
 | `spring.config.profiles`       | `""`                                    | Comma-separated active profiles, e.g. `dev,local` (can be set in layers 3–5)|
 | `spring.config.extensions`     | `.properties,.yaml,.yml,.toml,.tml`     | Supported config file extensions                                            |
 | `spring.config.banner`         | `true`                                  | Whether to print the startup banner                                         |
+| `spring.debug`                 | `false`                                 | Print the Condition Evaluation Report on startup (`GS_SPRING_DEBUG=true`)   |
 | `spring.app.shutdown-timeout`  | `30s`                                   | Default timeout applied to `OnAppStop` when `Stop(ctx)` has no deadline     |
 
 > Note: Explicitly configured empty strings (`""`) override default values (`${key:=default}`), whereas YAML `null` or omitted values fall back to the default.

@@ -18,6 +18,8 @@ package cond
 
 import (
 	"errors"
+	"fmt"
+	"reflect"
 	"testing"
 
 	"go-spring.dev/spring/internal/utils"
@@ -681,4 +683,39 @@ func TestGroup(t *testing.T) {
 		assert.Error(t, err, "error condition operator 99")
 		assert.False(t, ok)
 	})
+}
+
+type customCond struct{}
+
+func (customCond) Matches(Context) (bool, error) { return true, nil }
+
+func TestConditionString(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	bd := utils.NewMockBeanDefinition(ctrl)
+	bd.EXPECT().ID().Return("pkg.Svc:main").AnyTimes()
+
+	assert.Equal(t, fmt.Sprint(OnProperty("http.addr")), `OnProperty("http.addr")`)
+	assert.Equal(t, fmt.Sprint(OnProperty("env", HavingValue("prod"), MatchIfMissing())), `OnProperty("env", having="prod", matchIfMissing=true)`)
+	assert.Equal(t, fmt.Sprint(OnMissingProperty("legacy")), `OnMissingProperty("legacy")`)
+	assert.Equal(t, fmt.Sprint(OnBean("svc")), `OnBean("svc")`)
+	assert.Equal(t, fmt.Sprint(OnBean(bd)), `OnBean(pkg.Svc:main)`)
+	assert.Equal(t, fmt.Sprint(OnBean(reflect.TypeOf((*error)(nil)).Elem())), `OnBean(error)`)
+	assert.Equal(t, fmt.Sprint(OnBean((*error)(nil))), `OnBean(error)`)
+	assert.Equal(t, fmt.Sprint(OnBean(nil)), `OnBean(<nil>)`)
+	assert.Equal(t, fmt.Sprint(OnMissingBean("cache")), `OnMissingBean("cache")`)
+	assert.Equal(t, fmt.Sprint(OnSingleBean("db")), `OnSingleBean("db")`)
+	assert.Equal(t, fmt.Sprint(OnExpression(`val("p") > 0`)), `OnExpression("val(\"p\") > 0")`)
+	assert.Equal(t, fmt.Sprint(OnProfile("prod")), `OnProfile("prod")`)
+	assert.Equal(t, fmt.Sprint(OnMatches(func(Context) (bool, error) { return true, nil })), `OnMatches(func)`)
+	assert.Equal(t, fmt.Sprint(Not(OnProfile("dev"))), `Not(OnProfile("dev"))`)
+	assert.Equal(t, fmt.Sprint(Not(nil)), `Not(<nil>)`)
+	assert.Equal(t, fmt.Sprint(On(customCond{})), `cond.customCond`)
+	assert.Equal(t, fmt.Sprint(Group(And, OnProfile("prod"), OnProperty("a"))), `AND(OnProfile("prod"), OnProperty("a"))`)
+	assert.Equal(t, fmt.Sprint(Group(Or, OnProfile("a"), OnProfile("b"))), `OR(OnProfile("a"), OnProfile("b"))`)
+	assert.Equal(t, fmt.Sprint(Group(None, OnProfile("a"))), `NONE(OnProfile("a"))`)
+	assert.Equal(t, fmt.Sprint(Group(Operator(99), OnProfile("a"))), `OP(99)(OnProfile("a"))`)
+	assert.Equal(t, fmt.Sprint(OnProfile("prod").And().OnProperty("a").Or().OnProperty("b")), `(OnProfile("prod") AND (OnProperty("a") OR OnProperty("b")))`)
+	assert.Equal(t, fmt.Sprint(New()), ``)
 }
