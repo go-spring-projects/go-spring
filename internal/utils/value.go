@@ -20,22 +20,15 @@ import (
 	"reflect"
 	"runtime"
 	"strings"
-	"unsafe"
 )
 
-const (
-	flagStickyRO = 1 << 5
-	flagEmbedRO  = 1 << 6
-	flagRO       = flagStickyRO | flagEmbedRO
-)
-
-// PatchValue makes an unexported field can be assignable.
+// PatchValue makes an addressable unexported field assignable without relying
+// on internal reflect.Value flag layouts.
 func PatchValue(v reflect.Value) reflect.Value {
-	rv := reflect.ValueOf(&v)
-	flag := rv.Elem().FieldByName("flag")
-	ptrFlag := (*uintptr)(unsafe.Pointer(flag.UnsafeAddr()))
-	*ptrFlag = *ptrFlag &^ flagRO
-	return v
+	if !v.IsValid() || !v.CanAddr() {
+		return v
+	}
+	return reflect.NewAt(v.Type(), v.Addr().UnsafePointer()).Elem()
 }
 
 // Indirect returns its element type when t is a pointer type.

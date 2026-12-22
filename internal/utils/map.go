@@ -23,6 +23,21 @@ import (
 	"github.com/spf13/cast"
 )
 
+// SortedKeysMap returns the keys of map m in sorted order without reflection.
+func SortedKeysMap[K ~string, V any](m map[K]V) []K {
+	if len(m) == 0 {
+		return nil
+	}
+	keys := make([]K, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Slice(keys, func(i, j int) bool {
+		return keys[i] < keys[j]
+	})
+	return keys
+}
+
 // SortedKeys returns the keys of the map m in sorted order.
 func SortedKeys(i interface{}) []string {
 	keys := Keys(i)

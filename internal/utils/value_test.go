@@ -33,6 +33,12 @@ func TestPatchValue(t *testing.T) {
 	}, "using value obtained using unexported field")
 	v = PatchValue(v)
 	v.SetInt(4)
+	assert.Equal(t, r.v, 4)
+
+	// unaddressable value is returned safely without panic
+	nonAddr := reflect.ValueOf(r).Field(0)
+	patched := PatchValue(nonAddr)
+	assert.False(t, patched.CanAddr())
 }
 
 func TestIndirect(t *testing.T) {

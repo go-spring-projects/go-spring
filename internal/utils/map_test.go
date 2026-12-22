@@ -61,3 +61,8 @@ func TestKeys(t *testing.T) {
 	sort.Strings(keys)
 	assert.Equal(t, keys, []string{"1", "2", "3", "4"})
 }
+
+func TestSortedKeysMap(t *testing.T) {
+	assert.Nil(t, SortedKeysMap(map[string]int{}))
+	assert.Equal(t, SortedKeysMap(map[string]int{"c": 3, "a": 1, "b": 2}), []string{"a", "b", "c"})
+}
