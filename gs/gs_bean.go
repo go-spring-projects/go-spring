@@ -23,6 +23,7 @@ import (
 	"log/slog"
 	"reflect"
 	"runtime"
+	"runtime/debug"
 	"strings"
 
 	"go-spring.dev/spring/gs/arg"
@@ -158,6 +159,44 @@ func (d *BeanDefinition) getClass() string {
 
 func (d *BeanDefinition) String() string {
 	return fmt.Sprintf("%s %q %s", d.getClass(), d.ID(), d.FileLine())
+}
+
+// displayTypeName returns the Go-style full package-qualified type name without
+// duplicating the trailing package segment (e.g. "a/b/pkg/pkg.Foo" -> "a/b/pkg.Foo").
+func (d *BeanDefinition) displayTypeName() string {
+	idx := strings.LastIndexByte(d.typeName, '/')
+	if idx < 0 {
+		return d.typeName
+	}
+	pkgPath := d.typeName[:idx]
+	pkgAndType := d.typeName[idx+1:]
+	if dot := strings.IndexByte(pkgAndType, '.'); dot > 0 {
+		pkgName := pkgAndType[:dot]
+		typeSym := pkgAndType[dot+1:]
+		if pkgPath == pkgName || strings.HasSuffix(pkgPath, "/"+pkgName) {
+			return pkgPath + "." + typeSym
+		}
+	}
+	return d.typeName
+}
+
+// displayName returns a human-readable full bean label like
+// "git.example.com/mod/pkg.Type (name=BeanName)", omitting "(name=...)"
+// when the bean name is empty or identical to the base type name.
+func (d *BeanDefinition) displayName() string {
+	fullType := d.displayTypeName()
+	shortType := d.typeName
+	if idx := strings.LastIndexByte(shortType, '/'); idx >= 0 {
+		shortType = shortType[idx+1:]
+	}
+	baseType := shortType
+	if idx := strings.LastIndexByte(baseType, '.'); idx >= 0 {
+		baseType = baseType[idx+1:]
+	}
+	if d.name == "" || d.name == baseType || d.name == shortType {
+		return fullType
+	}
+	return fmt.Sprintf("%s (name=%s)", fullType, d.name)
 }
 
 // Match Test if the fully qualified name of a bean's type and its name both match.
@@ -320,6 +359,11 @@ func (d *BeanDefinition) constructor(ctx Context) error {
 }
 
 func (d *BeanDefinition) destructor(ctx context.Context, logger *Logger) {
+	defer func() {
+		if r := recover(); r != nil && logger != nil {
+			logger.Error("bean destroy panic", slog.String("bean", d.ID()), slog.Any("panic", r), slog.String("stack", string(debug.Stack())))
+		}
+	}()
 	if ctx == nil {
 		ctx = context.Background()
 	}

@@ -3181,14 +3181,16 @@ func TestBeanDestroy(t *testing.T) {
 	err := c.Refresh()
 	assert.NotNil(t, err)
 
+	// Refresh failure automatically destroys already-initialized beans in reverse order.
 	assert.Equal(t, ba.markInit, true)
 	assert.Equal(t, bb.markInit, false)
 	assert.Equal(t, bc.markInit, false)
 
-	assert.Equal(t, ba.markDestroy, false)
+	assert.Equal(t, ba.markDestroy, true)
 	assert.Equal(t, bb.markDestroy, false)
 	assert.Equal(t, bc.markDestroy, false)
 
+	// Subsequent Close() is idempotent.
 	c.Close()
 
 	assert.Equal(t, ba.markInit, true)
@@ -3198,7 +3200,120 @@ func TestBeanDestroy(t *testing.T) {
 	assert.Equal(t, ba.markDestroy, true)
 	assert.Equal(t, bb.markDestroy, false)
 	assert.Equal(t, bc.markDestroy, false)
+}
 
+type chainA struct {
+	initOrder    *[]string
+	destroyOrder *[]string
+	goExited     chan struct{}
+}
+
+func (a *chainA) OnInit(ctx context.Context) error {
+	*a.initOrder = append(*a.initOrder, "A")
+	if a.goExited != nil {
+		FromContext(ctx).Go(func(c context.Context) {
+			<-c.Done()
+			close(a.goExited)
+		})
+	}
+	return nil
+}
+
+func (a *chainA) OnDestroy() {
+	*a.destroyOrder = append(*a.destroyOrder, "A")
+}
+
+type chainB struct {
+	A            *chainA `autowire:""`
+	initOrder    *[]string
+	destroyOrder *[]string
+	panicDestroy bool
+}
+
+func (b *chainB) OnInit(ctx context.Context) error {
+	*b.initOrder = append(*b.initOrder, "B")
+	return nil
+}
+
+func (b *chainB) OnDestroy() {
+	*b.destroyOrder = append(*b.destroyOrder, "B")
+	if b.panicDestroy {
+		panic("B destroy boom")
+	}
+}
+
+type chainC struct {
+	B            *chainB `autowire:""`
+	initOrder    *[]string
+	destroyOrder *[]string
+}
+
+func (c *chainC) OnInit(ctx context.Context) error {
+	return errors.New("C init failed")
+}
+
+func (c *chainC) OnDestroy() {
+	*c.destroyOrder = append(*c.destroyOrder, "C")
+}
+
+type chainD struct {
+	C            *chainC `autowire:""`
+	initOrder    *[]string
+	destroyOrder *[]string
+}
+
+func (d *chainD) OnInit(ctx context.Context) error {
+	*d.initOrder = append(*d.initOrder, "D")
+	return nil
+}
+
+func (d *chainD) OnDestroy() {
+	*d.destroyOrder = append(*d.destroyOrder, "D")
+}
+
+func TestRefreshFailureAutoReverseDestroy(t *testing.T) {
+	t.Run("A->B->C->D fails at C automatically destroys B then A and cancels goroutines", func(t *testing.T) {
+		var initOrder, destroyOrder []string
+		goExited := make(chan struct{})
+
+		c := New()
+		c.Object(&chainA{initOrder: &initOrder, destroyOrder: &destroyOrder, goExited: goExited})
+		c.Object(&chainB{initOrder: &initOrder, destroyOrder: &destroyOrder})
+		c.Object(&chainC{initOrder: &initOrder, destroyOrder: &destroyOrder})
+		c.Object(&chainD{initOrder: &initOrder, destroyOrder: &destroyOrder})
+
+		err := c.Refresh()
+		assert.Error(t, err, "C init failed")
+
+		// A and B initialized; C failed; D never ran.
+		assert.Equal(t, initOrder, []string{"A", "B"})
+		// B and A automatically destroyed in reverse order immediately on Refresh failure.
+		assert.Equal(t, destroyOrder, []string{"B", "A"})
+		// Goroutine started by A.OnInit exited before destructors ran.
+		select {
+		case <-goExited:
+		default:
+			t.Fatal("expected goroutine started by A.OnInit to have exited")
+		}
+
+		// Calling Close() again is idempotent (no duplicate destroy calls).
+		c.Close()
+		assert.Equal(t, destroyOrder, []string{"B", "A"})
+	})
+
+	t.Run("destructor panic in B does not prevent A from being destroyed", func(t *testing.T) {
+		var initOrder, destroyOrder []string
+
+		c := New()
+		c.Object(&chainA{initOrder: &initOrder, destroyOrder: &destroyOrder})
+		c.Object(&chainB{initOrder: &initOrder, destroyOrder: &destroyOrder, panicDestroy: true})
+		c.Object(&chainC{initOrder: &initOrder, destroyOrder: &destroyOrder})
+
+		err := c.Refresh()
+		assert.Error(t, err, "C init failed")
+		assert.Equal(t, initOrder, []string{"A", "B"})
+		assert.Equal(t, destroyOrder, []string{"B", "A"})
+	})
 }
 
 type destroyWithCtxBean struct {

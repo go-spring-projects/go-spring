@@ -74,7 +74,7 @@ func TestContextMethodsAndErrors(t *testing.T) {
 	_, err = ctx.Wire(nil)
 	assert.Error(t, err, "objOrCtor can't be nil")
 	_, err = ctx.Wire(new(brokenBean))
-	assert.Error(t, err, "get bean failed")
+	assert.Error(t, err, "wire bean failed")
 
 	// Invoke error paths
 	_, err = ctx.Invoke("not-a-func")

@@ -91,13 +91,8 @@ func (c *container) Get(i interface{}, selectors ...BeanSelector) error {
 	}
 
 	stack := newWiringStack(c.getLogger())
-	if err := c.autowire(v.Elem(), tags, false, stack); nil != err || len(stack.beans) > 0 {
-		if nil != err {
-			err = fmt.Errorf("get bean failed\n%s\n↳%w", stack.path(), err)
-		} else {
-			err = fmt.Errorf("get bean failed\n%s", stack.path())
-		}
-		return err
+	if err := c.autowire(v.Elem(), tags, false, stack); nil != err || len(stack.frames) > 0 {
+		return newWiringError("get bean failed", stack, err)
 	}
 	return nil
 }
@@ -117,13 +112,8 @@ func (c *container) Wire(objOrCtor interface{}, ctorArgs ...arg.Arg) (interface{
 
 	b := NewBean(objOrCtor, ctorArgs...)
 	stack := newWiringStack(c.getLogger())
-	if err := c.wireBean(b, stack); nil != err || len(stack.beans) > 0 {
-		if nil != err {
-			err = fmt.Errorf("get bean failed\n%s\n↳%w", stack.path(), err)
-		} else {
-			err = fmt.Errorf("get bean failed\n%s", stack.path())
-		}
-		return nil, err
+	if err := c.wireBean(b, stack); nil != err || len(stack.frames) > 0 {
+		return nil, newWiringError("wire bean failed", stack, err)
 	}
 	return b.Interface(), nil
 }
@@ -141,7 +131,7 @@ func (c *container) Invoke(fn interface{}, args ...arg.Arg) ([]interface{}, erro
 	stack := newWiringStack(c.getLogger())
 
 	defer func() {
-		if len(stack.beans) > 0 {
+		if len(stack.frames) > 0 {
 			if logger := c.getLogger(); logger != nil {
 				logger.Debug(fmt.Sprintf("wiring path %s", stack.path()))
 			}

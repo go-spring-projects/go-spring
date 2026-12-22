@@ -135,6 +135,7 @@ type container struct {
 	dependencies            []*BeanDefinition
 	state                   refreshState
 	wg                      sync.WaitGroup
+	closeOnce               sync.Once
 	properties              *dync.Properties
 	contextAware            atomic.Bool
 	allowCircularReferences bool
@@ -361,6 +362,7 @@ func (c *container) Dependencies(asc bool) (deps []*BeanDefinition) {
 }
 
 type lazyField struct {
+	bean *BeanDefinition
 	v    reflect.Value
 	path string
 	tag  string
@@ -369,7 +371,7 @@ type lazyField struct {
 // wiringStack 记录 bean 的注入路径。
 type wiringStack struct {
 	logger       *Logger
-	beans        []*BeanDefinition
+	frames       []WiringFrame
 	lazyFields   []lazyField
 	dependencies []*BeanDefinition
 }
@@ -381,17 +383,48 @@ func newWiringStack(logger *Logger) *wiringStack {
 }
 
 // pushBack 添加一个即将注入的 bean 。
-func (s *wiringStack) pushBack(b *BeanDefinition) {
-	s.logger.Debug(fmt.Sprintf("push %s %s", b, b.status))
-	s.beans = append(s.beans, b)
+func (s *wiringStack) pushBack(b *BeanDefinition) int {
+	if s.logger != nil {
+		s.logger.Debug(fmt.Sprintf("push %s %s", b, b.status))
+	}
+	s.frames = append(s.frames, WiringFrame{Bean: b})
+	return len(s.frames) - 1
+}
+
+// setFrame updates the stage, field, and step metadata on a specific stack frame.
+func (s *wiringStack) setFrame(idx int, stage, field, step string) {
+	if idx >= 0 && idx < len(s.frames) {
+		s.frames[idx].Stage = stage
+		s.frames[idx].Field = field
+		s.frames[idx].Step = step
+	}
+}
+
+// setTop updates the stage, field, and step metadata on the top stack frame.
+func (s *wiringStack) setTop(stage, field, step string) {
+	if n := len(s.frames); n > 0 {
+		s.frames[n-1].Stage = stage
+		s.frames[n-1].Field = field
+		s.frames[n-1].Step = step
+	}
+}
+
+// topBean returns the bean on top of the wiring stack, if any.
+func (s *wiringStack) topBean() *BeanDefinition {
+	if n := len(s.frames); n > 0 {
+		return s.frames[n-1].Bean
+	}
+	return nil
 }
 
 // popBack 删除一个已经注入的 bean 。
 func (s *wiringStack) popBack() {
-	n := len(s.beans)
-	b := s.beans[n-1]
-	s.beans = s.beans[:n-1]
-	s.logger.Debug(fmt.Sprintf("pop %s %s", b, b.status))
+	n := len(s.frames)
+	b := s.frames[n-1].Bean
+	s.frames = s.frames[:n-1]
+	if s.logger != nil {
+		s.logger.Debug(fmt.Sprintf("pop %s %s", b, b.status))
+	}
 }
 
 // pushDependency 记录依赖顺序
@@ -407,12 +440,12 @@ func (s *wiringStack) pushDependency(b *BeanDefinition) {
 // path 返回 bean 的注入路径。
 func (s *wiringStack) path() (path string) {
 	var sb strings.Builder
-	for idx, b := range s.beans {
+	for idx, f := range s.frames {
 		if idx > 0 {
 			sb.WriteString("\n")
 		}
 		sb.WriteString("↳")
-		sb.WriteString(b.String())
+		sb.WriteString(f.Bean.String())
 	}
 	return sb.String()
 }
@@ -427,6 +460,12 @@ func (c *container) Refresh() (err error) {
 	if c.state != Unrefreshed {
 		return errors.New("container already refreshed")
 	}
+
+	defer func() {
+		if err != nil {
+			c.Close()
+		}
+	}()
 
 	if err = c.properties.Refresh(c.props); nil != err {
 		return err
@@ -481,12 +520,8 @@ func (c *container) Refresh() (err error) {
 	defer func() {
 		c.dependencies = stack.dependencies
 
-		if err != nil || len(stack.beans) > 0 {
-			if nil != err {
-				err = fmt.Errorf("container refresh failed\n%s\n↳%w", stack.path(), err)
-			} else {
-				err = fmt.Errorf("container refresh failed\n%s", stack.path())
-			}
+		if err != nil || len(stack.frames) > 0 {
+			err = newWiringError("container refresh failed", stack, err)
 		}
 	}()
 
@@ -503,9 +538,16 @@ func (c *container) Refresh() (err error) {
 
 	// 处理被标记为延迟注入的那些 bean 字段
 	for _, f := range stack.lazyFields {
+		if f.bean != nil {
+			idx := stack.pushBack(f.bean)
+			stack.setFrame(idx, "lazy-wire", trimRootTypePrefix(f.path), "")
+		}
 		tag := strings.TrimSuffix(f.tag, ",lazy")
-		if err := c.wireByTag(f.v, tag, stack); err != nil {
-			return err //fmt.Errorf("%q wired error: %s", f.path, err.Error())
+		if err = c.wireByTag(f.v, tag, stack); err != nil {
+			return err
+		}
+		if f.bean != nil {
+			stack.popBack()
 		}
 	}
 
@@ -732,16 +774,18 @@ func (c *container) wireBean(b *BeanDefinition, stack *wiringStack) error {
 			return nil
 		}
 		// 帮助展示循环依赖栈信息
-		stack.pushBack(b)
+		idx := stack.pushBack(b)
+		stack.setFrame(idx, "circular reference", "", "")
 		return errors.New("found circle autowire")
 	}
 
 	b.status = Creating
 
-	stack.pushBack(b)
+	frameIdx := stack.pushBack(b)
 
 	// 对当前 bean 的间接依赖项进行注入。
 	for _, s := range b.depends {
+		stack.setFrame(frameIdx, "depends-on", "", fmt.Sprintf("depends-on %v", s))
 		beans, err := c.findBean(s)
 		if err != nil {
 			return err
@@ -754,13 +798,15 @@ func (c *container) wireBean(b *BeanDefinition, stack *wiringStack) error {
 		}
 	}
 
-	v, err := c.getBeanValue(b, stack)
+	stack.setFrame(frameIdx, "construct", "", "")
+	v, err := c.getBeanValue(b, stack, frameIdx)
 	if err != nil {
 		return err
 	}
 
 	b.status = Created
 
+	stack.setFrame(frameIdx, "export", "", "")
 	t := v.Type()
 	for _, typ := range b.exports {
 		if !t.Implements(typ) {
@@ -773,6 +819,7 @@ func (c *container) wireBean(b *BeanDefinition, stack *wiringStack) error {
 		return err
 	}
 
+	stack.setFrame(frameIdx, "init", "", "")
 	if err = b.constructor(c); nil != err {
 		return err
 	}
@@ -801,7 +848,7 @@ func (a *argContext) Wire(v reflect.Value, tag string) error {
 }
 
 // getBeanValue 获取 bean 的值，如果是构造函数 bean 则执行其构造函数然后返回执行结果。
-func (c *container) getBeanValue(b *BeanDefinition, stack *wiringStack) (reflect.Value, error) {
+func (c *container) getBeanValue(b *BeanDefinition, stack *wiringStack, frameIdx int) (reflect.Value, error) {
 
 	if b.f == nil {
 		return b.Value(), nil
@@ -809,7 +856,11 @@ func (c *container) getBeanValue(b *BeanDefinition, stack *wiringStack) (reflect
 
 	out, err := b.f.Call(&argContext{c: c, stack: stack})
 	if err != nil {
-		return reflect.Value{}, err //fmt.Errorf("%s:%s return error: %w", b.getClass(), b.ID(), err)
+		step, cause := extractArgStep(err)
+		if step != "" {
+			stack.setFrame(frameIdx, "construct", "", step)
+		}
+		return reflect.Value{}, cause
 	}
 
 	// 构造函数的返回值为值类型时 b.Type() 返回其指针类型。
@@ -875,9 +926,11 @@ func (c *container) wireStruct(v reflect.Value, t reflect.Type, param conf.BindP
 		}
 
 		fieldPath := param.Path + "." + ft.Name
+		relField := trimRootTypePrefix(fieldPath)
 
 		tag, ok := ft.Tag.Lookup("logger")
 		if ok {
+			stack.setTop("logger", relField, "")
 			if ft.Type != loggerType {
 				return fmt.Errorf("field %s expects type *gs.Logger but got %s", fieldPath, ft.Type.String())
 			}
@@ -908,18 +961,19 @@ func (c *container) wireStruct(v reflect.Value, t reflect.Type, param conf.BindP
 			tag, ok = ft.Tag.Lookup("inject")
 		}
 		if ok {
+			stack.setTop("wire", relField, "")
 			if strings.HasSuffix(tag, ",lazy") {
 				if !c.allowCircularReferences {
 					return fmt.Errorf("lazy field %s.%s require `AllowCircularReferences`", t.String(), ft.Name)
 				}
-				f := lazyField{v: fv, path: fieldPath, tag: tag}
+				f := lazyField{bean: stack.topBean(), v: fv, path: fieldPath, tag: tag}
 				stack.lazyFields = append(stack.lazyFields, f)
 			} else {
 				if ft.Type == contextType {
 					c.contextAware.Store(true)
 				}
 				if err := c.wireByTag(fv, tag, stack); err != nil {
-					return err //fmt.Errorf("%q wired error: %w", fieldPath, err)
+					return err
 				}
 			}
 			continue
@@ -936,9 +990,13 @@ func (c *container) wireStruct(v reflect.Value, t reflect.Type, param conf.BindP
 				continue
 			}
 
+			stack.setTop("bind", relField, "")
 			err := subParam.BindTag(tag, ft.Tag)
 			if err != nil {
 				return err
+			}
+			if subParam.Key != "" {
+				stack.setTop("bind", relField, "${"+subParam.Key+"}")
 			}
 			if ft.Anonymous {
 				err = c.wireStruct(fv, ft.Type, subParam, stack)
@@ -1259,25 +1317,27 @@ func (c *container) collectBeans(v reflect.Value, tags []wireTag, nullable bool,
 	return nil
 }
 
-// Close clos Ioc container.
+// Close clos Ioc container. Safe to call multiple times (idempotent).
 func (c *container) Close() {
-	// send a cancel signal to all coroutines managed by the IoC container and wait for them to complete their exit.
-	c.cancel()
-	c.wg.Wait()
+	c.closeOnce.Do(func() {
+		// send a cancel signal to all coroutines managed by the IoC container and wait for them to complete their exit.
+		c.cancel()
+		c.wg.Wait()
 
-	logger := c.getLogger()
-	if logger != nil {
-		logger.Info("goroutines exited")
-	}
+		logger := c.getLogger()
+		if logger != nil {
+			logger.Info("goroutines exited")
+		}
 
-	destroyCtx := WithContext(context.Background(), c)
-	for _, bean := range c.Dependencies(false) {
-		bean.destructor(destroyCtx, logger)
-	}
+		destroyCtx := WithContext(context.Background(), c)
+		for _, bean := range c.Dependencies(false) {
+			bean.destructor(destroyCtx, logger)
+		}
 
-	if logger != nil {
-		logger.Info("container closed")
-	}
+		if logger != nil {
+			logger.Info("container closed")
+		}
+	})
 }
 
 // Go start a goroutine managed by the IoC container.
