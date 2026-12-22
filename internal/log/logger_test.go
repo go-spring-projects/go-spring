@@ -33,8 +33,8 @@ func TestDefaultLogger(t *testing.T) {
 
 	named := GetLogger("go-spring")
 	assert.NotNil(t, named)
-	// Emit a record on the default logger to exercise its ReplaceAttr source-path formatter.
-	named.Info("default-logger-smoke")
+	// Emit a record on the default logger, including a user "source" attr, to ensure ReplaceAttr never panics.
+	named.Info("default-logger-smoke", slog.String("source", "yaml"))
 
 	missing := GetLogger("non-existent-logger")
 	assert.Nil(t, missing)
@@ -47,7 +47,7 @@ func TestSetAndGetLogger(t *testing.T) {
 	}))
 
 	SetLogger("test-custom", custom)
-	defer loggers.Delete("test-custom")
+	defer defaultRegistry.Delete("test-custom")
 	got := GetLogger("test-custom")
 	assert.NotNil(t, got)
 	got.Info("hello-custom")
@@ -55,12 +55,14 @@ func TestSetAndGetLogger(t *testing.T) {
 	assert.True(t, strings.Contains(buf.String(), "logger=test-custom"))
 
 	// Save current primary to restore after test.
-	origPrimary, _ := loggers.Load("")
+	defaultRegistry.mu.RLock()
+	origPrimary := defaultRegistry.primary
+	defaultRegistry.mu.RUnlock()
 	defer func() {
-		loggers.Delete("test-primary")
-		if origPrimary != nil {
-			loggers.Store("", origPrimary)
-		}
+		defaultRegistry.Delete("test-primary")
+		defaultRegistry.mu.Lock()
+		defaultRegistry.primary = origPrimary
+		defaultRegistry.mu.Unlock()
 	}()
 
 	var pBuf bytes.Buffer
@@ -76,8 +78,53 @@ func TestSetAndGetLogger(t *testing.T) {
 	assert.True(t, strings.Contains(pBuf.String(), `"logger":"test-primary"`))
 }
 
+func TestLoggerRegistryIsolation(t *testing.T) {
+	regA := NewRegistry()
+	regB := NewRegistry()
+
+	var bufA, bufB bytes.Buffer
+	regA.SetLogger("appA", slog.New(slog.NewTextHandler(&bufA, nil)), true)
+	regB.SetLogger("appB", slog.New(slog.NewTextHandler(&bufB, nil)), true)
+
+	assert.NotNil(t, regA.GetLogger("appA"))
+	assert.Nil(t, regA.GetLogger("appB"))
+	assert.NotNil(t, regB.GetLogger("appB"))
+	assert.Nil(t, regB.GetLogger("appA"))
+
+	regA.GetLogger("").Info("from-A")
+	regB.GetLogger("").Info("from-B")
+	assert.True(t, strings.Contains(bufA.String(), "from-A"))
+	assert.False(t, strings.Contains(bufA.String(), "from-B"))
+	assert.True(t, strings.Contains(bufB.String(), "from-B"))
+	assert.False(t, strings.Contains(bufB.String(), "from-A"))
+
+	// Updating primary logger by name keeps primary alias in sync.
+	var bufA2 bytes.Buffer
+	regA.SetLogger("appA", slog.New(slog.NewTextHandler(&bufA2, nil)))
+	regA.GetLogger("").Info("from-A2")
+	assert.True(t, strings.Contains(bufA2.String(), "from-A2"))
+
+	// Unnamed logger does not append an empty logger="" attribute.
+	var emptyReg Registry
+	var emptyBuf bytes.Buffer
+	emptyReg.SetLogger("", slog.New(slog.NewTextHandler(&emptyBuf, nil)))
+	emptyReg.GetLogger("").Info("no-name")
+	assert.True(t, strings.Contains(emptyBuf.String(), "no-name"))
+	assert.False(t, strings.Contains(emptyBuf.String(), "logger="))
+
+	regA.Delete("appA")
+	assert.Nil(t, regA.GetLogger("appA"))
+	// Deleting primary logger also clears primary "" alias.
+	assert.Nil(t, regA.GetLogger(""))
+
+	// Setting nil logger is safely ignored.
+	regA.SetLogger("nil-log", nil, true)
+	assert.Nil(t, regA.GetLogger("nil-log"))
+	assert.Nil(t, regA.GetLogger(""))
+}
+
 func TestLoggerConcurrency(t *testing.T) {
-	defer loggers.Delete("concurrent-logger")
+	defer defaultRegistry.Delete("concurrent-logger")
 	var wg sync.WaitGroup
 	for i := 0; i < 16; i++ {
 		wg.Add(1)
