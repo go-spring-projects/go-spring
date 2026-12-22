@@ -36,6 +36,7 @@ import (
 	"go-spring.dev/spring/dync"
 	"go-spring.dev/spring/gs/arg"
 	"go-spring.dev/spring/gs/cond"
+	"go-spring.dev/spring/internal/log"
 	"go-spring.dev/spring/internal/utils"
 )
 
@@ -60,20 +61,20 @@ type Container interface {
 	// Context return context of IoC container.
 	Context() context.Context
 	// OnProperty binding a callback when the property key loaded.
-	OnProperty(key string, fn interface{}) error
+	OnProperty(key string, fn any) error
 	// Property sets the value of the property corresponding to the key. If the property value for the key already exists, the Set method will overwrite the old value.
 	// In addition to supporting string type property values, the Set method also supports other primitive data types such as int, uint, bool, and so on for property values.
-	Property(key string, value interface{}) error
+	Property(key string, value any) error
 	// Properties return properties of IoC container.
 	Properties() *dync.Properties
 	// AllowCircularReferences enable circular-references.
 	AllowCircularReferences()
 	// Object register object bean to Ioc container.
-	Object(i interface{}) *BeanDefinition
+	Object(i any) *BeanDefinition
 	// Provide register method bean to Ioc container.
-	Provide(ctor interface{}, args ...arg.Arg) *BeanDefinition
+	Provide(ctor any, args ...arg.Arg) *BeanDefinition
 	// Configuration scan that the object `i` has `NewXXX` methods to Ioc container.
-	Configuration(i interface{}) *BeanDefinition
+	Configuration(i any) *BeanDefinition
 	// Refresh the container's beans, perform validity checks on beans, and complete property binding and dependency injection.
 	Refresh() error
 	// Close clos Ioc container.
@@ -87,10 +88,10 @@ type Context interface {
 	Has(key string) bool
 	Prop(key string, opts ...conf.GetOption) string
 	Resolve(s string) (string, error)
-	Bind(i interface{}, args ...conf.BindArg) error
-	Get(i interface{}, selectors ...BeanSelector) error
-	Wire(objOrCtor interface{}, ctorArgs ...arg.Arg) (interface{}, error)
-	Invoke(fn interface{}, args ...arg.Arg) ([]interface{}, error)
+	Bind(i any, args ...conf.BindArg) error
+	Get(i any, selectors ...BeanSelector) error
+	Wire(objOrCtor any, ctorArgs ...arg.Arg) (any, error)
+	Invoke(fn any, args ...arg.Arg) ([]any, error)
 	Go(fn func(ctx context.Context))
 }
 
@@ -112,7 +113,7 @@ type tempContainer struct {
 	beans           []*BeanDefinition
 	beansByName     map[string][]*BeanDefinition
 	beansByType     map[reflect.Type][]*BeanDefinition
-	mapOfOnProperty map[string]interface{}
+	mapOfOnProperty map[string]any
 }
 
 var _ Context = (*container)(nil)
@@ -130,10 +131,14 @@ var _ Context = (*container)(nil)
 type container struct {
 	*tempContainer
 	logger                  atomic.Pointer[Logger]
+	loggers                 *log.Registry
+	loggersMu               sync.RWMutex
 	ctx                     context.Context
 	cancel                  context.CancelFunc
 	dependencies            []*BeanDefinition
 	state                   refreshState
+	goMu                    sync.Mutex
+	closing                 bool
 	wg                      sync.WaitGroup
 	closeOnce               sync.Once
 	properties              *dync.Properties
@@ -157,7 +162,7 @@ func NewContainer(props *conf.Properties) Container {
 			props:           props,
 			beansByName:     make(map[string][]*BeanDefinition),
 			beansByType:     make(map[reflect.Type][]*BeanDefinition),
-			mapOfOnProperty: make(map[string]interface{}),
+			mapOfOnProperty: make(map[string]any),
 		},
 	}
 	c.setLogger(GetLogger())
@@ -168,11 +173,43 @@ func (c *container) setLogger(l *Logger) {
 	c.logger.Store(l)
 }
 
+func (c *container) setNamedLogger(name string, logger *Logger, primary ...bool) {
+	if logger == nil {
+		return
+	}
+	c.loggersMu.Lock()
+	defer c.loggersMu.Unlock()
+
+	if c.loggers == nil {
+		c.loggers = log.NewRegistry()
+	}
+	c.loggers.SetLogger(name, logger, primary...)
+	if name == "" || (len(primary) > 0 && primary[0]) {
+		c.setLogger(c.loggers.GetLogger(""))
+	}
+}
+
+func (c *container) lookupLogger(name string) *Logger {
+	c.loggersMu.RLock()
+	reg := c.loggers
+	c.loggersMu.RUnlock()
+	if reg != nil {
+		if l := reg.GetLogger(name); l != nil {
+			return l
+		}
+	}
+	return GetLogger(WithLogName(name))
+}
+
 func (c *container) getLogger() *Logger {
 	if l := c.logger.Load(); l != nil {
 		return l
 	}
-	return GetLogger()
+	return c.lookupLogger("")
+}
+
+func (c *container) setProps(props *conf.Properties) {
+	c.props = props
 }
 
 // Context return context of IoC container.
@@ -185,7 +222,7 @@ func (c *container) Properties() *dync.Properties {
 	return c.properties
 }
 
-func validOnProperty(fn interface{}) error {
+func validOnProperty(fn any) error {
 	t := reflect.TypeOf(fn)
 	if t.Kind() != reflect.Func {
 		return errors.New("fn should be a func(value_type)")
@@ -197,7 +234,7 @@ func validOnProperty(fn interface{}) error {
 }
 
 // OnProperty binding a callback when the property key loaded.
-func (c *container) OnProperty(key string, fn interface{}) error {
+func (c *container) OnProperty(key string, fn any) error {
 	if c.state >= Refreshing {
 		return errors.New("should call before Refresh")
 	}
@@ -210,7 +247,7 @@ func (c *container) OnProperty(key string, fn interface{}) error {
 
 // Property sets the value of the property corresponding to the key. If the property value for the key already exists, the Set method will overwrite the old value.
 // In addition to supporting string type property values, the Set method also supports other primitive data types such as int, uint, bool, and so on for property values.
-func (c *container) Property(key string, value interface{}) error {
+func (c *container) Property(key string, value any) error {
 	if c.state >= Refreshing {
 		return errors.New("should call before Refresh")
 	}
@@ -227,12 +264,12 @@ func (c *container) Accept(b *BeanDefinition) *BeanDefinition {
 }
 
 // Object register object bean to Ioc container.
-func (c *container) Object(i interface{}) *BeanDefinition {
+func (c *container) Object(i any) *BeanDefinition {
 	return c.Accept(NewBean(reflect.ValueOf(i)).Caller(2))
 }
 
 // Provide register method bean to Ioc container.
-func (c *container) Provide(ctor interface{}, args ...arg.Arg) *BeanDefinition {
+func (c *container) Provide(ctor any, args ...arg.Arg) *BeanDefinition {
 	return c.Accept(NewBean(ctor, args...).Caller(2))
 }
 
@@ -241,7 +278,9 @@ func (c *container) AllowCircularReferences() {
 	c.allowCircularReferences = true
 }
 
-// Configuration scan that the object `i` has `NewXXX` methods to Ioc container.
+// Configuration scans the `New*` methods on `i` and registers them as beans in the IoC container.
+// Every exported method whose name starts with "New" must return either (bean), (bean, error),
+// (*BeanDefinition), or (*BeanDefinition, error); unrecognized `New*` signatures panic.
 //
 // example:
 //
@@ -252,7 +291,7 @@ func (c *container) AllowCircularReferences() {
 // func(x *T) NewSubject(bar *Bar) (*Subject, error)
 //
 // func(x *T) NewServer() *gs.BeanDefinition
-func (c *container) Configuration(i interface{}) *BeanDefinition {
+func (c *container) Configuration(i any) *BeanDefinition {
 
 	parentBean, ok := i.(*BeanDefinition)
 	if !ok {
@@ -273,8 +312,8 @@ func (c *container) Configuration(i interface{}) *BeanDefinition {
 		switch method.Type.NumOut() {
 		case 1:
 			outType := method.Type.Out(0)
-			if !utils.IsBeanType(outType) {
-				continue
+			if !utils.IsBeanType(outType) || utils.IsErrorType(outType) {
+				panic(fmt.Errorf("invalid configuration method %s (%s): return type %s must be a bean type", method.Name, method.Type.String(), outType))
 			}
 
 			if outType == bdType {
@@ -299,13 +338,13 @@ func (c *container) Configuration(i interface{}) *BeanDefinition {
 			}
 		case 2:
 			out0Type := method.Type.Out(0)
-			if !utils.IsBeanType(out0Type) {
-				continue
+			if !utils.IsBeanType(out0Type) || utils.IsErrorType(out0Type) {
+				panic(fmt.Errorf("invalid configuration method %s (%s): first return type %s must be a bean type", method.Name, method.Type.String(), out0Type))
 			}
 
 			out1Type := method.Type.Out(1)
 			if !utils.IsErrorType(out1Type) {
-				panic(fmt.Errorf("%s: %s: second return type must be error", method.Name, method.Type.String()))
+				panic(fmt.Errorf("invalid configuration method %s (%s): second return type must be error (got %s)", method.Name, method.Type.String(), out1Type))
 			}
 
 			if out0Type == bdType {
@@ -333,15 +372,11 @@ func (c *container) Configuration(i interface{}) *BeanDefinition {
 				}
 			}
 		default:
-			continue
+			panic(fmt.Errorf("invalid configuration method %s (%s): must return (bean) or (bean, error)", method.Name, method.Type.String()))
 		}
 
-		if bd == nil {
-			continue
-		}
-
-		// Inherit the parent conditions
-		bd.On(cond.OnBean(parentBean.ID()))
+		// Inherit the parent conditions (pass parentBean directly so chained Name() updates are respected).
+		bd.On(cond.OnBean(parentBean))
 	}
 
 	return c.Accept(parentBean)
@@ -437,19 +472,6 @@ func (s *wiringStack) pushDependency(b *BeanDefinition) {
 	s.dependencies = append(s.dependencies, b)
 }
 
-// path 返回 bean 的注入路径。
-func (s *wiringStack) path() (path string) {
-	var sb strings.Builder
-	for idx, f := range s.frames {
-		if idx > 0 {
-			sb.WriteString("\n")
-		}
-		sb.WriteString("↳")
-		sb.WriteString(f.Bean.String())
-	}
-	return sb.String()
-}
-
 func (c *container) clear() {
 	c.tempContainer = nil
 }
@@ -486,7 +508,7 @@ func (c *container) Refresh() (err error) {
 	}
 
 	c.state = Refreshing
-	c.setLogger(GetLogger())
+	c.setLogger(c.lookupLogger(""))
 
 	for _, b := range c.beans {
 		c.registerBean(b)
@@ -553,7 +575,7 @@ func (c *container) Refresh() (err error) {
 
 	c.state = Refreshed
 
-	cost := time.Now().Sub(start)
+	cost := time.Since(start)
 	logger := c.getLogger()
 	if logger != nil {
 		logger.Info(fmt.Sprintf("refresh %d beans cost %v", len(beansById), cost))
@@ -947,7 +969,7 @@ func (c *container) wireStruct(v reflect.Value, t reflect.Type, param conf.BindP
 				tag = parseWireTag(tag).beanName
 			}
 
-			l := GetLogger(WithLogName(tag))
+			l := c.lookupLogger(tag)
 			if nil == l {
 				return fmt.Errorf("logger field %s not provide: %s", fieldPath, tag)
 			}
@@ -1317,11 +1339,14 @@ func (c *container) collectBeans(v reflect.Value, tags []wireTag, nullable bool,
 	return nil
 }
 
-// Close clos Ioc container. Safe to call multiple times (idempotent).
+// Close closes the IoC container. Safe to call multiple times (idempotent).
 func (c *container) Close() {
 	c.closeOnce.Do(func() {
-		// send a cancel signal to all coroutines managed by the IoC container and wait for them to complete their exit.
+		// Stop accepting new goroutines and send a cancel signal to active ones.
+		c.goMu.Lock()
+		c.closing = true
 		c.cancel()
+		c.goMu.Unlock()
 		c.wg.Wait()
 
 		logger := c.getLogger()
@@ -1340,9 +1365,16 @@ func (c *container) Close() {
 	})
 }
 
-// Go start a goroutine managed by the IoC container.
+// Go starts a goroutine managed by the IoC container.
+// Calls made after Close has begun are ignored to prevent WaitGroup races.
 func (c *container) Go(fn func(ctx context.Context)) {
+	c.goMu.Lock()
+	if c.closing {
+		c.goMu.Unlock()
+		return
+	}
 	c.wg.Add(1)
+	c.goMu.Unlock()
 	go func() {
 		defer c.wg.Done()
 		defer func() {

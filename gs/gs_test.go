@@ -28,6 +28,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -135,9 +136,9 @@ type TestObject struct {
 	// 指定名称时使用精确匹配模式，不对数组元素进行转换，即便能做到似乎也无意义
 	InterfaceSliceByName []fmt.Stringer `autowire:"struct_ptr_slice?"`
 
-	//MapTyType map[string]interface{} `inject:"?"`
-	MapByName map[string]interface{} `autowire:"map?"`
-	MapByNam2 map[string]interface{} `autowire:"struct_ptr?"`
+	//MapTyType map[string]any `inject:"?"`
+	MapByName map[string]any `autowire:"map?"`
+	MapByNam2 map[string]any `autowire:"struct_ptr?"`
 }
 
 func TestApplicationContext_AutoWireBeans(t *testing.T) {
@@ -1291,8 +1292,7 @@ type ClassRoom struct {
 	builder   *ClassBuilder
 }
 
-type Desktop interface {
-}
+type Desktop any
 
 type MetalDesktop struct {
 }
@@ -1827,17 +1827,17 @@ func TestApplicationContext_CircleAutowire(t *testing.T) {
 type VarInterfaceOptionFunc func(opt *VarInterfaceOption)
 
 type VarInterfaceOption struct {
-	v []interface{}
+	v []any
 }
 
-func withVarInterface(v ...interface{}) VarInterfaceOptionFunc {
+func withVarInterface(v ...any) VarInterfaceOptionFunc {
 	return func(opt *VarInterfaceOption) {
 		opt.v = v
 	}
 }
 
 type VarInterfaceObj struct {
-	v []interface{}
+	v []any
 }
 
 func NewVarInterfaceObj(options ...VarInterfaceOptionFunc) *VarInterfaceObj {
@@ -1877,7 +1877,7 @@ func NewVarObj(s string, options ...VarOptionFunc) *VarObj {
 	return &VarObj{opt.v, s}
 }
 
-func NewNilVarObj(i interface{}, options ...VarOptionFunc) *VarObj {
+func NewNilVarObj(i any, options ...VarOptionFunc) *VarObj {
 	opt := new(VarOption)
 	for _, option := range options {
 		option(opt)
@@ -1949,8 +1949,8 @@ func TestApplicationContext_RegisterOptionBean(t *testing.T) {
 
 	t.Run("variable option interface param 1", func(t *testing.T) {
 		c := New()
-		c.Object(&Var{"v1"}).Name("v1").Export((*interface{})(nil))
-		c.Object(&Var{"v2"}).Name("v2").Export((*interface{})(nil))
+		c.Object(&Var{"v1"}).Name("v1").Export((*any)(nil))
+		c.Object(&Var{"v2"}).Name("v2").Export((*any)(nil))
 		c.Provide(NewVarInterfaceObj, arg.Option(withVarInterface, "v1"))
 		err := runTest(c, func(p Context) {
 			var obj *VarInterfaceObj
@@ -1963,8 +1963,8 @@ func TestApplicationContext_RegisterOptionBean(t *testing.T) {
 
 	t.Run("variable option interface param 1", func(t *testing.T) {
 		c := New()
-		c.Object(&Var{"v1"}).Name("v1").Export((*interface{})(nil))
-		c.Object(&Var{"v2"}).Name("v2").Export((*interface{})(nil))
+		c.Object(&Var{"v1"}).Name("v1").Export((*any)(nil))
+		c.Object(&Var{"v2"}).Name("v2").Export((*any)(nil))
 		c.Provide(NewVarInterfaceObj, arg.Option(withVarInterface, "v1", "v2"))
 		err := runTest(c, func(p Context) {
 			var obj *VarInterfaceObj
@@ -3332,12 +3332,36 @@ func (b *destroyWithCtxBean) DestroyCtxErr(ctx context.Context) error {
 	return errors.New("destroy err")
 }
 
-type cfgWithExtraNewMethods struct{}
+type cfgWithNilBD struct{}
 
-func (c *cfgWithExtraNewMethods) NewVoid()                    {}
-func (c *cfgWithExtraNewMethods) NewTriple() (int, int, int)  { return 1, 2, 3 }
-func (c *cfgWithExtraNewMethods) NewNilBD() *BeanDefinition   { return nil }
-func (c *cfgWithExtraNewMethods) NewValid() *struct{ V int }  { return &struct{ V int }{V: 9} }
+func (c *cfgWithNilBD) HelperMethod() int                     { return 1 }
+func (c *cfgWithNilBD) NewNilBD() *BeanDefinition             { return nil }
+func (c *cfgWithNilBD) NewNilBDErr() (*BeanDefinition, error) { return nil, nil }
+func (c *cfgWithNilBD) NewValid() *struct{ V int }            { return &struct{ V int }{V: 9} }
+
+type cfgNewVoid struct{}
+
+func (c *cfgNewVoid) NewVoid() {}
+
+type cfgNewTriple struct{}
+
+func (c *cfgNewTriple) NewTriple() (int, int, int) { return 1, 2, 3 }
+
+type cfgNewScalar struct{}
+
+func (c *cfgNewScalar) NewScalar() int { return 1 }
+
+type cfgNewScalarErr struct{}
+
+func (c *cfgNewScalarErr) NewScalarErr() (int, error) { return 1, nil }
+
+type cfgNewOnlyErr struct{}
+
+func (c *cfgNewOnlyErr) NewOnlyErr() error { return nil }
+
+type cfgNewErrErr struct{}
+
+func (c *cfgNewErrErr) NewErrErr() (error, error) { return nil, nil }
 
 func TestPhase1Regressions(t *testing.T) {
 	t.Run("destroy with context argument and error return", func(t *testing.T) {
@@ -3360,11 +3384,43 @@ func TestPhase1Regressions(t *testing.T) {
 		c.Close()
 	})
 
-	t.Run("configuration ignores New* with 0 or 3+ returns", func(t *testing.T) {
+	t.Run("configuration skips nil BeanDefinition and panics on unrecognized New* methods", func(t *testing.T) {
 		c := New()
-		c.Configuration(new(cfgWithExtraNewMethods))
+		c.Configuration(new(cfgWithNilBD))
 		assert.Nil(t, c.Refresh())
 		c.Close()
+
+		assert.Panic(t, func() { New().Configuration(new(cfgNewVoid)) }, "must return \\(bean\\) or \\(bean, error\\)")
+		assert.Panic(t, func() { New().Configuration(new(cfgNewTriple)) }, "must return \\(bean\\) or \\(bean, error\\)")
+		assert.Panic(t, func() { New().Configuration(new(cfgNewScalar)) }, "return type int must be a bean type")
+		assert.Panic(t, func() { New().Configuration(new(cfgNewScalarErr)) }, "first return type int must be a bean type")
+		assert.Panic(t, func() { New().Configuration(new(cfgNewOnlyErr)) }, "return type error must be a bean type")
+		assert.Panic(t, func() { New().Configuration(new(cfgNewErrErr)) }, "first return type error must be a bean type")
+	})
+
+	t.Run("configuration chained Name preserves child bean OnBean condition", func(t *testing.T) {
+		c := New()
+		c.Configuration(new(cfgWithNilBD)).Name("customCfg")
+		type consumer struct {
+			V *struct{ V int } `autowire:""`
+		}
+		con := new(consumer)
+		c.Object(con)
+		assert.Nil(t, c.Refresh())
+		assert.NotNil(t, con.V)
+		assert.Equal(t, con.V.V, 9)
+		c.Close()
+	})
+
+	t.Run("container Go after Close is safely ignored without WaitGroup race", func(t *testing.T) {
+		c := New()
+		assert.Nil(t, c.Refresh())
+		c.Close()
+		var ran atomic.Bool
+		c.(Context).Go(func(ctx context.Context) {
+			ran.Store(true)
+		})
+		assert.False(t, ran.Load())
 	})
 
 	t.Run("collectBeans preserves explicit tag order while sorting wildcard by order", func(t *testing.T) {
@@ -3455,12 +3511,6 @@ func TestPhase1Regressions(t *testing.T) {
 	})
 }
 
-type cfgSkipNonBean struct{}
-
-func (c *cfgSkipNonBean) NewScalar() int                        { return 1 }
-func (c *cfgSkipNonBean) NewScalarErr() (int, error)            { return 1, nil }
-func (c *cfgSkipNonBean) NewNilBDErr() (*BeanDefinition, error) { return nil, nil }
-
 type cfgBadParamBD struct{}
 
 func (c *cfgBadParamBD) NewWithParam(a int) *BeanDefinition { return nil }
@@ -3508,7 +3558,11 @@ func TestContainerAndBeanEdgeCases(t *testing.T) {
 		c.Object(&struct{ A int }{}).Name("dup")
 		assert.Error(t, c.Refresh(), "found duplicate beans")
 
+		assert.Panic(t, func() { NewBean(nil) }, "bean can't be nil")
 		assert.Panic(t, func() { NewBean((*struct{ A int })(nil)) }, "bean can't be nil")
+		assert.Panic(t, func() { NewBean(func() error { return nil }) }, "constructor should be")
+		assert.Panic(t, func() { NewBean(new(struct{})).Init(nil) }, "init should be")
+		assert.Panic(t, func() { NewBean(new(struct{})).Destroy(nil) }, "destroy should be")
 		assert.Panic(t, func() { NewBean(new(*int)) }, "bean must be ref type")
 		assert.Panic(t, func() { NewBean(func() int { return 1 }) }, "bean must be ref type")
 
@@ -3519,10 +3573,10 @@ func TestContainerAndBeanEdgeCases(t *testing.T) {
 	})
 
 	t.Run("Configuration edge cases and panics", func(t *testing.T) {
-		c := New()
-		c.Configuration(new(cfgSkipNonBean))
-		assert.Nil(t, c.Refresh())
-
+		assert.Panic(t, func() { New().Configuration(new(cfgNewVoid)) }, "invalid configuration method NewVoid")
+		assert.Panic(t, func() { New().Configuration(new(cfgNewTriple)) }, "invalid configuration method NewTriple")
+		assert.Panic(t, func() { New().Configuration(new(cfgNewScalar)) }, "return type int must be a bean type")
+		assert.Panic(t, func() { New().Configuration(new(cfgNewScalarErr)) }, "first return type int must be a bean type")
 		assert.Panic(t, func() { New().Configuration(new(cfgBadParamBD)) }, "non-parameter constructor required")
 		assert.Panic(t, func() { New().Configuration(new(cfgBadParamBDErr)) }, "non-parameter constructor required")
 		assert.Panic(t, func() { New().Configuration(new(cfgBadSecondRet)) }, "second return type must be error")

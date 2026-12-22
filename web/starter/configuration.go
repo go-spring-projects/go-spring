@@ -19,7 +19,6 @@ package starter
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"net/http"
 
@@ -48,7 +47,6 @@ func (sc *serverConfiguration) OnAppStart(ctx context.Context) {
 	go func() {
 		if err := sc.Server.Run(); nil != err && !errors.Is(err, http.ErrServerClosed) {
 			sc.Logger.Error("failed to start http server", slog.String("addr", sc.Server.Addr()), slog.Any("err", err))
-			gs.ShutdownError(ctx, fmt.Errorf("failed to start http server `%s`: %w", sc.Server.Addr(), err), fmt.Sprintf("http server %s failed", sc.Server.Addr()))
 		}
 	}()
 }

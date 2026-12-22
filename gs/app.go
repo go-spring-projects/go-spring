@@ -18,60 +18,25 @@ package gs
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
-	"os/signal"
 	"reflect"
 	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
 	"unicode/utf8"
 
 	"go-spring.dev/spring/conf"
+	"go-spring.dev/spring/dync"
 	"go-spring.dev/spring/gs/arg"
 	"go-spring.dev/spring/internal/utils"
 )
 
 const defaultShutdownTimeout = 30 * time.Second
-
-type shutdownKey struct{}
-
-type shutdownFuncs struct {
-	shutdown    func(msg ...string)
-	shutdownErr func(err error, msg ...string)
-}
-
-func withShutdown(parent context.Context, fns shutdownFuncs) context.Context {
-	return context.WithValue(parent, shutdownKey{}, fns)
-}
-
-// ShutdownContext triggers graceful shutdown of the App associated with ctx,
-// falling back to the global boot app if none is attached.
-func ShutdownContext(ctx context.Context, msg ...string) {
-	if ctx != nil {
-		if fns, ok := ctx.Value(shutdownKey{}).(shutdownFuncs); ok && fns.shutdown != nil {
-			fns.shutdown(msg...)
-			return
-		}
-	}
-	Shutdown(msg...)
-}
-
-// ShutdownError triggers graceful shutdown of the App associated with ctx and
-// causes App.Run() to return err after shutdown completes.
-func ShutdownError(ctx context.Context, err error, msg ...string) {
-	if ctx != nil {
-		if fns, ok := ctx.Value(shutdownKey{}).(shutdownFuncs); ok && fns.shutdownErr != nil {
-			fns.shutdownErr(err, msg...)
-			return
-		}
-	}
-	bootApp.shutdownWithError(err, msg...)
-}
 
 // AppEvent start and stop events
 type AppEvent interface {
@@ -79,95 +44,291 @@ type AppEvent interface {
 	OnAppStop(ctx context.Context)
 }
 
-// App Ioc App
+// Module registers beans, configurations, or callbacks onto an App's Container.
+type Module func(c Container)
+
+type appBanner struct {
+	text     string
+	website  string
+	version  string
+	disabled bool
+	custom   bool
+}
+
+type appOptions struct {
+	resourceLocator ResourceLocator
+	envSource       func() []string
+	argsSource      func() []string
+	banner          appBanner
+	loggers         []struct {
+		name    string
+		logger  *Logger
+		primary bool
+	}
+}
+
+// AppOption customizes an independent App instance.
+type AppOption func(*appOptions)
+
+// WithResourceLocator sets the default ResourceLocator for the App.
+func WithResourceLocator(locator ResourceLocator) AppOption {
+	return func(o *appOptions) {
+		o.resourceLocator = locator
+	}
+}
+
+// WithEnv configures the App to load GS_* environment variables from the given slice.
+func WithEnv(environ []string) AppOption {
+	copied := append([]string(nil), environ...)
+	return func(o *appOptions) {
+		o.envSource = func() []string { return copied }
+	}
+}
+
+// WithoutSystemEnv disables loading GS_* environment variables from the process environment.
+func WithoutSystemEnv() AppOption {
+	return func(o *appOptions) {
+		o.envSource = nil
+	}
+}
+
+// WithArgs configures the App to parse -D flags from the given argument slice.
+func WithArgs(args []string) AppOption {
+	copied := append([]string(nil), args...)
+	return func(o *appOptions) {
+		o.argsSource = func() []string { return copied }
+	}
+}
+
+// WithoutCmdArgs disables parsing -D flags from os.Args.
+func WithoutCmdArgs() AppOption {
+	return func(o *appOptions) {
+		o.argsSource = nil
+	}
+}
+
+// WithBanner customizes the startup banner, website, and version for this App instance.
+func WithBanner(banner, website, version string) AppOption {
+	return func(o *appOptions) {
+		o.banner = appBanner{
+			text:    banner,
+			website: website,
+			version: version,
+			custom:  true,
+		}
+	}
+}
+
+// WithoutBanner disables printing the startup banner for this App instance.
+func WithoutBanner() AppOption {
+	return func(o *appOptions) {
+		o.banner.disabled = true
+	}
+}
+
+// WithLogger registers an instance-scoped logger on this App.
+func WithLogger(name string, logger *Logger, primary ...bool) AppOption {
+	isPrimary := len(primary) > 0 && primary[0]
+	return func(o *appOptions) {
+		o.loggers = append(o.loggers, struct {
+			name    string
+			logger  *Logger
+			primary bool
+		}{name: name, logger: logger, primary: isPrimary})
+	}
+}
+
+// App is a self-contained, non-blocking IoC application runtime.
+// Callers control its lifecycle explicitly via Start(ctx) and Stop(ctx).
+// For an out-of-the-box blocking entrypoint with OS signal handling, use gs.Run().
 type App struct {
-	props     *conf.Properties
+	mu        sync.Mutex
 	container *container
-	exitChan  chan struct{}
-	exitOnce  sync.Once
-	exitErr   atomic.Pointer[error]
+	options   appOptions
+	started   atomic.Bool
+	running   bool
+	stopped   bool
+	stopOnce  sync.Once
 }
 
-// NewApp make a new App
-func NewApp() *App {
-	props := conf.New()
+// NewApp creates an independent App instance.
+func NewApp(opts ...AppOption) *App {
+	options := appOptions{
+		envSource:  os.Environ,
+		argsSource: func() []string { return os.Args },
+	}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(&options)
+		}
+	}
+
+	c := NewContainer(conf.New()).(*container)
+	for _, l := range options.loggers {
+		c.setNamedLogger(l.name, l.logger, l.primary)
+	}
+
 	return &App{
-		props:     props,
-		container: NewContainer(props).(*container),
-		exitChan:  make(chan struct{}),
+		container: c,
+		options:   options,
 	}
 }
 
-// Run start app.
-func (app *App) Run(resourceLocator ...ResourceLocator) error {
-	var locator ResourceLocator = new(FileResourceLocator)
-	if len(resourceLocator) > 0 && resourceLocator[0] != nil {
-		locator = resourceLocator[0]
-	}
-
-	return app.run(locator)
+// Context returns the lifecycle context of the App's IoC container.
+func (app *App) Context() context.Context {
+	return app.container.Context()
 }
 
-func (app *App) run(resourceLocator ResourceLocator) error {
+// Container returns the underlying IoC Container.
+func (app *App) Container() Container {
+	return app.container
+}
 
-	// load resource configuration.
-	if err := NewAppConfiguration(resourceLocator).Load(app.props); nil != err {
-		return err
+// Properties returns the dynamic properties managed by this App.
+func (app *App) Properties() *dync.Properties {
+	return app.container.Properties()
+}
+
+// Use applies one or more Modules onto this App's Container.
+// Must be called before Start.
+func (app *App) Use(modules ...Module) *App {
+	if app.started.Load() {
+		panic(errors.New("should call before Start"))
+	}
+	for _, m := range modules {
+		if m != nil {
+			m(app.container)
+		}
+	}
+	return app
+}
+
+// SetLogger registers a named logger scoped to this App instance.
+func (app *App) SetLogger(loggerName string, logger *Logger, primary ...bool) {
+	app.container.setNamedLogger(loggerName, logger, primary...)
+}
+
+// GetLogger returns a logger from this App's scope, falling back to the global logger registry.
+func (app *App) GetLogger(getOptions ...GetLogOption) *Logger {
+	options := &logOptions{}
+	for _, fn := range getOptions {
+		if fn != nil {
+			fn(options)
+		}
+	}
+	return app.container.lookupLogger(options.loggerName)
+}
+
+// Start loads configuration, refreshes the IoC container, and dispatches
+// AppEvent.OnAppStart hooks. It is non-blocking and returns immediately once
+// the application is ready. On any failure it cleans up initialized resources.
+func (app *App) Start(ctx context.Context, resourceLocator ...ResourceLocator) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if !app.started.CompareAndSwap(false, true) {
+		return errors.New("app already started")
 	}
 
-	// print spring banner in console.
-	app.printBanner(app.props)
+	app.mu.Lock()
+	defer app.mu.Unlock()
 
-	// Refresh the container's beans.
-	if err := app.container.Refresh(); err != nil {
+	if app.stopped {
+		return errors.New("app already stopped")
+	}
+
+	if err := ctx.Err(); err != nil {
 		app.container.Close()
 		return err
 	}
 
-	var logger = GetLogger()
+	var locator ResourceLocator = new(FileResourceLocator)
+	if app.options.resourceLocator != nil {
+		locator = app.options.resourceLocator
+	}
+	if len(resourceLocator) > 0 && resourceLocator[0] != nil {
+		locator = resourceLocator[0]
+	}
+
+	appCfg := &AppConfiguration{
+		resourceLocator: locator,
+		envSource:       app.options.envSource,
+		argsSource:      app.options.argsSource,
+	}
+
+	// load resource configuration with 5-layer priority.
+	merged, err := appCfg.LoadProps(app.container.props)
+	if err != nil {
+		app.container.Close()
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		app.container.Close()
+		return err
+	}
+	app.container.setProps(merged)
+
+	// print spring banner in console.
+	app.printBanner(merged)
+
+	// Refresh the container's beans (automatically rolls back initialized beans on error).
+	if err := app.container.Refresh(); err != nil {
+		app.container.Close()
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		app.container.Close()
+		return err
+	}
 
 	// post OnAppStart event.
 	app.onAppStart(app.container)
+	app.running = true
 
-	logger.Info("application started successfully")
-
-	// Responding to the Ctrl+C and kill commands in the console.
-	go func() {
-		ch := make(chan os.Signal, 1)
-		signal.Notify(ch, os.Interrupt, syscall.SIGTERM)
-		defer signal.Stop(ch)
-		select {
-		case sig := <-ch:
-			app.Shutdown("received signal: " + sig.String())
-		case <-app.exitChan:
-		}
-	}()
-
-	<-app.exitChan
-
-	// post OnAppStop event.
-	app.onAppStop(app.container)
-
-	// close container.
-	app.container.Close()
-
-	logger.Info("application exited")
-
-	if errPtr := app.exitErr.Load(); errPtr != nil {
-		return *errPtr
+	if logger := app.container.getLogger(); logger != nil {
+		logger.Info("application started successfully")
 	}
 	return nil
 }
 
-func (app *App) shutdownCallbacks() shutdownFuncs {
-	return shutdownFuncs{
-		shutdown:    app.Shutdown,
-		shutdownErr: app.shutdownWithError,
-	}
+// Stop gracefully shuts down the application: it dispatches AppEvent.OnAppStop
+// in reverse dependency order and closes the IoC container. If ctx has no
+// deadline, spring.app.shutdown-timeout (default 30s) is applied automatically.
+// Stop is idempotent and safe to call multiple times.
+func (app *App) Stop(ctx context.Context) error {
+	app.stopOnce.Do(func() {
+		app.mu.Lock()
+		app.stopped = true
+		wasRunning := app.running
+		app.running = false
+		app.mu.Unlock()
+
+		if wasRunning {
+			if ctx == nil {
+				ctx = context.Background()
+			}
+			stopCtx := ctx
+			var cancel context.CancelFunc
+			if _, hasDeadline := ctx.Deadline(); !hasDeadline {
+				stopCtx, cancel = context.WithTimeout(ctx, app.shutdownTimeout())
+				defer cancel()
+			}
+			app.onAppStop(stopCtx, app.container)
+		}
+
+		app.container.Close()
+
+		if wasRunning {
+			if logger := app.container.getLogger(); logger != nil {
+				logger.Info("application exited")
+			}
+		}
+	})
+	return nil
 }
 
 func (app *App) onAppStart(ctx Context) {
-	gsCtx := withShutdown(WithContext(ctx.Context(), ctx), app.shutdownCallbacks())
+	gsCtx := WithContext(ctx.Context(), ctx)
 	for _, bean := range app.container.Dependencies(true) {
 		x := bean.Value().Interface()
 
@@ -199,10 +360,8 @@ func (app *App) shutdownTimeout() time.Duration {
 	return defaultShutdownTimeout
 }
 
-func (app *App) onAppStop(ctx Context) {
-	stopCtx, cancel := context.WithTimeout(context.Background(), app.shutdownTimeout())
-	defer cancel()
-	gsCtx := withShutdown(WithContext(stopCtx, ctx), app.shutdownCallbacks())
+func (app *App) onAppStop(stopCtx context.Context, ctx Context) {
+	gsCtx := WithContext(stopCtx, ctx)
 	for _, bean := range app.container.Dependencies(false) {
 		x := bean.Value().Interface()
 
@@ -212,9 +371,19 @@ func (app *App) onAppStop(ctx Context) {
 	}
 }
 
-func (app *App) getBanner(p *conf.Properties) string {
+func (app *App) getBanner() string {
+	text, website, version := Banner, Website, Version
+	if app.options.banner.custom {
+		text = app.options.banner.text
+		website = app.options.banner.website
+		version = app.options.banner.version
+	}
+	if text == "" && website == "" && version == "" {
+		return ""
+	}
+
 	var maxPadding = 0
-	if lines := strings.Split(Banner, "\n"); len(lines) > 0 {
+	if lines := strings.Split(text, "\n"); len(lines) > 0 {
 		for _, line := range lines {
 			if lineChars := utf8.RuneCountInString(line); lineChars > maxPadding {
 				maxPadding = lineChars
@@ -225,9 +394,9 @@ func (app *App) getBanner(p *conf.Properties) string {
 	var splitter = strings.Repeat("-", maxPadding)
 
 	var sb strings.Builder
-	sb.WriteString(Banner)
+	sb.WriteString(text)
 
-	for _, info := range []string{Website, Version} {
+	for _, info := range []string{website, version} {
 		if len(info) > 0 {
 			sb.WriteString("\n")
 			if chars := utf8.RuneCountInString(info); maxPadding > chars {
@@ -243,39 +412,27 @@ func (app *App) getBanner(p *conf.Properties) string {
 
 // printBanner print banner to console.
 func (app *App) printBanner(p *conf.Properties) {
+	if app.options.banner.disabled {
+		return
+	}
 	if showBanner, _ := strconv.ParseBool(p.Get("spring.config.banner", conf.Def("true"))); showBanner {
-		if banner := app.getBanner(p); len(banner) > 0 {
+		if banner := app.getBanner(); len(banner) > 0 {
 			fmt.Println(banner)
 		}
 	}
 }
 
-// Shutdown close application.
-func (app *App) Shutdown(msg ...string) {
-	app.shutdownWithError(nil, msg...)
-}
-
-func (app *App) shutdownWithError(err error, msg ...string) {
-	app.exitOnce.Do(func() {
-		if err != nil {
-			app.exitErr.Store(&err)
-		}
-		var logger = GetLogger()
-		if logger != nil {
-			logger.Info(fmt.Sprintf("program will exit %s", strings.Join(msg, ", ")))
-		}
-		close(app.exitChan)
-	})
-}
-
 // OnProperty binding a callback when the property key loaded.
-func (app *App) OnProperty(key string, fn interface{}) {
+func (app *App) OnProperty(key string, fn any) {
 	err := app.container.OnProperty(key, fn)
 	utils.Panic(err).When(err != nil)
 }
 
-// Property set property key/value
-func (app *App) Property(key string, value interface{}) error {
+// Property set property key/value. Must be called before Start.
+func (app *App) Property(key string, value any) error {
+	if app.started.Load() {
+		return errors.New("should call before Start")
+	}
 	return app.container.Property(key, value)
 }
 
@@ -285,17 +442,17 @@ func (app *App) Accept(b *BeanDefinition) *BeanDefinition {
 }
 
 // Object register object bean to Ioc container.
-func (app *App) Object(i interface{}) *BeanDefinition {
+func (app *App) Object(i any) *BeanDefinition {
 	return app.container.Accept(NewBean(reflect.ValueOf(i)).Caller(2))
 }
 
 // Provide register method bean to Ioc container.
-func (app *App) Provide(ctor interface{}, args ...arg.Arg) *BeanDefinition {
+func (app *App) Provide(ctor any, args ...arg.Arg) *BeanDefinition {
 	return app.container.Accept(NewBean(ctor, args...).Caller(2))
 }
 
 // Configuration scan that the object `i` has `NewXXX` methods to Ioc container.
-func (app *App) Configuration(i interface{}) *BeanDefinition {
+func (app *App) Configuration(i any) *BeanDefinition {
 	bd, ok := i.(*BeanDefinition)
 	if !ok {
 		bd = NewBean(i).Caller(2)

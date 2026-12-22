@@ -29,7 +29,9 @@ func SetLogger(loggerName string, logger *Logger, primary ...bool) {
 func GetLogger(getOptions ...GetLogOption) *Logger {
 	options := &logOptions{}
 	for _, fn := range getOptions {
-		fn(options)
+		if fn != nil {
+			fn(options)
+		}
 	}
 	return log.GetLogger(options.loggerName)
 }

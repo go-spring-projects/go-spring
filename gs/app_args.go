@@ -55,7 +55,11 @@ func loadCmdArgs(args []string, p *conf.Properties) error {
 }
 
 func loadSystemEnv(p *conf.Properties) error {
-	for _, env := range os.Environ() {
+	return loadEnv(os.Environ(), p)
+}
+
+func loadEnv(environ []string, p *conf.Properties) error {
+	for _, env := range environ {
 		ss := strings.SplitN(env, "=", 2)
 		k, v := ss[0], ""
 		if len(ss) > 1 {

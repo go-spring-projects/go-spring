@@ -77,13 +77,17 @@ func TestContextMethodsAndErrors(t *testing.T) {
 	assert.Error(t, err, "wire bean failed")
 
 	// Invoke error paths
+	_, err = ctx.Invoke(nil)
+	assert.Error(t, err, "fn should be func type")
 	_, err = ctx.Invoke("not-a-func")
 	assert.Error(t, err, "fn should be func type")
 	_, err = ctx.Invoke(func() {}, arg.Value(1))
 	assert.Error(t, err, "function has no args")
 	_, err = ctx.Invoke(func(x *struct{ Z int }) {})
+	assert.Error(t, err, "invoke failed")
 	assert.Error(t, err, "can't find bean")
 	_, err = ctx.Invoke(func() error { return errors.New("invoke boom") })
+	assert.Error(t, err, "invoke failed")
 	assert.Error(t, err, "invoke boom")
 
 	// Auto-cleared container Get/Wire errors

@@ -45,6 +45,9 @@ func (locator *FileResourceLocator) Locate(filename string) ([]Resource, error) 
 			continue
 		}
 		if err != nil {
+			for _, r := range resources {
+				_ = r.Close()
+			}
 			return nil, err
 		}
 		resources = append(resources, file)

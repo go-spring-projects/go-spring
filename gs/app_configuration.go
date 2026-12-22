@@ -17,55 +17,110 @@
 package gs
 
 import (
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 
 	"go-spring.dev/spring/conf"
 )
 
 type AppConfiguration struct {
 	resourceLocator  ResourceLocator
+	envSource        func() []string
+	argsSource       func() []string
 	ActiveProfiles   []string `value:"${spring.config.profiles:=}"`
 	ConfigExtensions []string `value:"${spring.config.extensions:=.properties,.yaml,.yml,.toml,.tml}"`
 }
 
 func NewAppConfiguration(resourceLocator ResourceLocator) *AppConfiguration {
-	return &AppConfiguration{resourceLocator: resourceLocator}
+	return &AppConfiguration{
+		resourceLocator: resourceLocator,
+		envSource:       os.Environ,
+		argsSource:      func() []string { return os.Args },
+	}
 }
 
+// Load merges configuration in 5-layer priority order (low -> high):
+//  1. application.{ext}
+//  2. application-{profile}.{ext}
+//  3. pre-set properties in props (e.g. app.Property)
+//  4. GS_* environment variables
+//  5. -D command-line arguments
+//
+// Bootstrap keys (spring.config.profiles, spring.config.extensions, spring.config.locations)
+// are resolved from layers 3-5 so app.Property works without mutating global env vars.
 func (e *AppConfiguration) Load(props *conf.Properties) error {
-	p := conf.New()
-
-	if err := loadSystemEnv(p); err != nil {
+	if props == nil {
+		return errors.New("props cannot be nil")
+	}
+	merged, err := e.LoadProps(props)
+	if err != nil {
 		return err
 	}
-	if err := loadCmdArgs(os.Args, p); err != nil {
-		return err
-	}
-	if err := p.Bind(e); err != nil {
-		return err
-	}
-	if err := p.Bind(e.resourceLocator); err != nil {
-		return err
-	}
-
-	// 从文件加载的配置
-	if err := e.loadProperties(props); nil != err {
-		return err
-	}
-
-	// 从环境变量和参数获取的配置优先级更高
-	for _, k := range p.Keys() {
-		if err := props.Set(k, p.Get(k)); nil != err {
+	for _, k := range merged.Keys() {
+		if err := props.Set(k, merged.Get(k)); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
+// LoadProps loads and returns a freshly merged *conf.Properties applying the
+// 5-layer priority order without mutating initProps.
+func (e *AppConfiguration) LoadProps(initProps *conf.Properties) (*conf.Properties, error) {
+	overrides := conf.New()
+	if initProps != nil {
+		for _, k := range initProps.Keys() {
+			if err := overrides.Set(k, initProps.Get(k)); err != nil {
+				return nil, err
+			}
+		}
+	}
+
+	if e.envSource != nil {
+		if err := loadEnv(e.envSource(), overrides); err != nil {
+			return nil, err
+		}
+	}
+	if e.argsSource != nil {
+		if err := loadCmdArgs(e.argsSource(), overrides); err != nil {
+			return nil, err
+		}
+	}
+
+	if err := overrides.Bind(e); err != nil {
+		return nil, err
+	}
+	if rv := reflect.ValueOf(e.resourceLocator); rv.IsValid() && rv.Kind() == reflect.Ptr {
+		if err := overrides.Bind(e.resourceLocator); err != nil {
+			return nil, err
+		}
+	}
+
+	// Layers 1-2: config files (base + active profiles).
+	merged := conf.New()
+	if err := e.loadProperties(merged); err != nil {
+		return nil, err
+	}
+
+	// Layers 3-5: app.Property < env < cmd args override config files.
+	for _, k := range overrides.Keys() {
+		if err := merged.Set(k, overrides.Get(k)); err != nil {
+			return nil, err
+		}
+	}
+	return merged, nil
+}
+
 func (e *AppConfiguration) loadProperties(props *conf.Properties) error {
 	var resources []Resource
+	defer func() {
+		for _, resource := range resources {
+			_ = resource.Close()
+		}
+	}()
 
 	for _, ext := range e.ConfigExtensions {
 		sources, err := e.loadResource("application" + ext)
@@ -84,12 +139,6 @@ func (e *AppConfiguration) loadProperties(props *conf.Properties) error {
 			resources = append(resources, sources...)
 		}
 	}
-
-	defer func() {
-		for _, resource := range resources {
-			_ = resource.Close()
-		}
-	}()
 
 	for _, resource := range resources {
 		b, err := io.ReadAll(resource)
@@ -111,17 +160,5 @@ func (e *AppConfiguration) loadProperties(props *conf.Properties) error {
 }
 
 func (e *AppConfiguration) loadResource(filename string) ([]Resource, error) {
-
-	var locators []ResourceLocator
-	locators = append(locators, e.resourceLocator)
-
-	var resources []Resource
-	for _, locator := range locators {
-		sources, err := locator.Locate(filename)
-		if err != nil {
-			return nil, err
-		}
-		resources = append(resources, sources...)
-	}
-	return resources, nil
+	return e.resourceLocator.Locate(filename)
 }

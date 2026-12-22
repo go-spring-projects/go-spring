@@ -18,7 +18,6 @@ package gs
 
 import (
 	"context"
-	"errors"
 	"sync/atomic"
 	"testing"
 
@@ -31,27 +30,23 @@ func (c *bootCfgSample) NewBootVal() *struct{ Tag string } {
 	return &struct{ Tag string }{Tag: "boot"}
 }
 
-func TestBootFacadeAndShutdownHelpers(t *testing.T) {
-	t.Setenv("GS_SPRING_CONFIG_PROFILES", "")
-	t.Setenv("GS_SPRING_CONFIG_BANNER", "false")
-
+func TestBootFacade(t *testing.T) {
 	t.Run("boot facade lifecycle", func(t *testing.T) {
-		orig := bootApp
-		bootApp = NewApp()
-		defer func() { bootApp = orig }()
+		orig := boot
+		boot = newBootState(NewApp(WithoutSystemEnv(), WithoutCmdArgs(), WithoutBanner()))
+		defer func() { boot = orig }()
 
 		Property("boot.key", "boot-val")
 		var seen string
 		OnProperty("boot.key", func(v string) { seen = v })
 		AllowCircularReferences()
 
-		started := make(chan struct{})
 		Object(&stopDeadlineBean{
-			onStart: func(ctx context.Context) { close(started) },
+			onStart: func(ctx context.Context) {},
 			onStop:  func(ctx context.Context) {},
 		})
 		Accept(NewBean(&struct{ A int }{A: 1}).Name("accepted"))
-		Configuration(new(bootCfgSample))
+		Configuration(NewBean(new(bootCfgSample)).Name("customBootCfg"))
 
 		var providedOK bool
 		Provide(func(v *struct{ Tag string }) *struct{ Done bool } {
@@ -70,7 +65,7 @@ func TestBootFacadeAndShutdownHelpers(t *testing.T) {
 			done <- Run(&memLocator{})
 		}()
 
-		<-started
+		<-Ready()
 		Shutdown("boot test stop")
 		assert.Nil(t, <-done)
 		assert.Equal(t, seen, "boot-val")
@@ -78,66 +73,43 @@ func TestBootFacadeAndShutdownHelpers(t *testing.T) {
 		assert.True(t, goExited.Load())
 	})
 
-	t.Run("ShutdownContext with attached app and fallback", func(t *testing.T) {
-		orig := bootApp
-		bootApp = NewApp()
-		defer func() { bootApp = orig }()
+	t.Run("boot RunContext, Ready, Properties, Use, and start error", func(t *testing.T) {
+		orig := boot
+		boot = newBootState(NewApp(WithoutSystemEnv(), WithoutCmdArgs(), WithoutBanner()))
+		defer func() { boot = orig }()
 
-		// Attached app via context
-		app := NewApp()
-		app.Object(&stopDeadlineBean{
-			onStart: func(ctx context.Context) {
-				go ShutdownContext(ctx, "from ctx")
-			},
-			onStop: func(ctx context.Context) {},
+		var modApplied bool
+		Use(func(c Container) {
+			modApplied = true
+			_ = c.Property("mod.key", "mod-val")
 		})
-		assert.Nil(t, app.Run(&memLocator{}))
 
-		// Fallback to bootApp when context has no shutdown hook
-		bootStarted := make(chan struct{})
-		Object(&stopDeadlineBean{
-			onStart: func(ctx context.Context) { close(bootStarted) },
-			onStop:  func(ctx context.Context) {},
-		})
+		ctx, cancel := context.WithCancel(context.Background())
 		done := make(chan error, 1)
 		go func() {
-			done <- Run(&memLocator{})
+			done <- RunContext(ctx, &memLocator{})
 		}()
-		<-bootStarted
-		ShutdownContext(context.Background(), "fallback")
+
+		<-Ready()
+		assert.True(t, modApplied)
+		assert.Equal(t, Properties().Get("mod.key"), "mod-val")
+
+		cancel()
 		assert.Nil(t, <-done)
-	})
 
-	t.Run("ShutdownError with attached app and fallback", func(t *testing.T) {
-		orig := bootApp
-		bootApp = NewApp()
-		defer func() { bootApp = orig }()
-
-		wantErr := errors.New("fatal startup err")
-
-		// Attached app via context returns error from Run
-		app := NewApp()
-		app.Object(&stopDeadlineBean{
-			onStart: func(ctx context.Context) {
-				go ShutdownError(ctx, wantErr, "fatal")
-			},
-			onStop: func(ctx context.Context) {},
-		})
-		err := app.Run(&memLocator{})
-		assert.Equal(t, err, wantErr)
-
-		// Fallback to bootApp returns error from Run
-		bootStarted := make(chan struct{})
-		Object(&stopDeadlineBean{
-			onStart: func(ctx context.Context) { close(bootStarted) },
-			onStop:  func(ctx context.Context) {},
-		})
-		done := make(chan error, 1)
+		// nil ctx fallback on boot RunContext
+		boot = newBootState(NewApp(WithoutSystemEnv(), WithoutCmdArgs(), WithoutBanner()))
+		done2 := make(chan error, 1)
 		go func() {
-			done <- Run(&memLocator{})
+			done2 <- RunContext(nil, &memLocator{})
 		}()
-		<-bootStarted
-		ShutdownError(context.Background(), wantErr, "fallback fatal")
-		assert.Equal(t, <-done, wantErr)
+		<-Ready()
+		Shutdown("stop nil ctx")
+		assert.Nil(t, <-done2)
+
+		// Start error returned directly by RunContext
+		boot = newBootState(NewApp(WithoutSystemEnv(), WithoutCmdArgs(), WithoutBanner()))
+		OnProperty("missing.boot.prop", func(v int) {})
+		assert.NotNil(t, RunContext(context.Background(), &memLocator{}))
 	})
 }

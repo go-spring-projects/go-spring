@@ -33,6 +33,10 @@ var Banner = `
 
 func init() {
 	if buildInfo, ok := debug.ReadBuildInfo(); ok {
+		if strings.HasPrefix(buildInfo.Main.Path, "go-spring.dev/spring") && buildInfo.Main.Version != "" && buildInfo.Main.Version != "(devel)" {
+			Version = buildInfo.Main.Version
+			return
+		}
 		for _, pkg := range buildInfo.Deps {
 			if strings.HasPrefix(pkg.Path, "go-spring.dev/spring") {
 				Version = pkg.Version

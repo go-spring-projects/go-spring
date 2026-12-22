@@ -64,7 +64,7 @@ func (s beanStatus) String() string {
 	}
 }
 
-func BeanID(typ interface{}, name string) string {
+func BeanID(typ any, name string) string {
 	return utils.TypeName(typ) + ":" + name
 }
 
@@ -95,8 +95,8 @@ type BeanDefinition struct {
 	method  bool           // 是否为成员方法
 	cond    cond.Condition // 判断条件
 	order   float32        // 收集时的顺序
-	init    interface{}    // 初始化函数
-	destroy interface{}    // 销毁函数
+	init    any            // 初始化函数
+	destroy any            // 销毁函数
 	depends []BeanSelector // 间接依赖项
 	exports []reflect.Type // 导出的接口
 }
@@ -115,7 +115,7 @@ func (d *BeanDefinition) Value() reflect.Value {
 }
 
 // Interface Return the actual value of the bean.
-func (d *BeanDefinition) Interface() interface{} {
+func (d *BeanDefinition) Interface() any {
 	return d.v.Interface()
 }
 
@@ -278,7 +278,7 @@ func validLifeCycleFunc(fnType reflect.Type, beanValue reflect.Value) bool {
 }
 
 // Init Set the initialization function for a bean.
-func (d *BeanDefinition) Init(fn interface{}) *BeanDefinition {
+func (d *BeanDefinition) Init(fn any) *BeanDefinition {
 	if validLifeCycleFunc(reflect.TypeOf(fn), d.Value()) {
 		d.init = fn
 		return d
@@ -287,7 +287,7 @@ func (d *BeanDefinition) Init(fn interface{}) *BeanDefinition {
 }
 
 // Destroy Set the destruction function for a bean.
-func (d *BeanDefinition) Destroy(fn interface{}) *BeanDefinition {
+func (d *BeanDefinition) Destroy(fn any) *BeanDefinition {
 	if validLifeCycleFunc(reflect.TypeOf(fn), d.Value()) {
 		d.destroy = fn
 		return d
@@ -296,7 +296,7 @@ func (d *BeanDefinition) Destroy(fn interface{}) *BeanDefinition {
 }
 
 // Export indicates the types of interface to export.
-func (d *BeanDefinition) Export(exports ...interface{}) *BeanDefinition {
+func (d *BeanDefinition) Export(exports ...any) *BeanDefinition {
 	err := d.export(exports...)
 	utils.Panic(err).When(err != nil)
 	return d
@@ -310,7 +310,7 @@ func (d *BeanDefinition) Caller(skip int) *BeanDefinition {
 	return d
 }
 
-func (d *BeanDefinition) export(exports ...interface{}) error {
+func (d *BeanDefinition) export(exports ...any) error {
 	for _, o := range exports {
 		var typ reflect.Type
 		if t, ok := o.(reflect.Type); ok {
@@ -388,7 +388,7 @@ func (d *BeanDefinition) destructor(ctx context.Context, logger *Logger) {
 
 // NewBean create bean from object or function.
 // When registering a regular function, use the form reflect.ValueOf(fn) to avoid conflicts with constructor functions.
-func NewBean(objOrCtor interface{}, ctorArgs ...arg.Arg) *BeanDefinition {
+func NewBean(objOrCtor any, ctorArgs ...arg.Arg) *BeanDefinition {
 
 	var v reflect.Value
 	var fromValue bool
@@ -403,12 +403,16 @@ func NewBean(objOrCtor interface{}, ctorArgs ...arg.Arg) *BeanDefinition {
 		v = reflect.ValueOf(i)
 	}
 
+	if !v.IsValid() {
+		panic(errors.New("bean can't be nil"))
+	}
+
 	t := v.Type()
 	if !utils.IsBeanType(t) {
 		panic(errors.New("bean must be ref type"))
 	}
 
-	if !v.IsValid() || v.IsNil() {
+	if v.IsNil() {
 		panic(errors.New("bean can't be nil"))
 	}
 
@@ -418,7 +422,7 @@ func NewBean(objOrCtor interface{}, ctorArgs ...arg.Arg) *BeanDefinition {
 	// 以 reflect.ValueOf(fn) 形式注册的函数被视为函数对象 bean 。
 	if !fromValue && t.Kind() == reflect.Func {
 
-		if !utils.IsConstructor(t) {
+		if !utils.IsConstructor(t) || utils.IsErrorType(t.Out(0)) {
 			t1 := "func(...)bean"
 			t2 := "func(...)(bean, error)"
 			panic(fmt.Errorf("constructor should be %s or %s", t1, t2))

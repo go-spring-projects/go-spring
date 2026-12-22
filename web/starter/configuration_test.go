@@ -17,11 +17,14 @@
 package starter
 
 import (
+	"bytes"
 	"context"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -30,6 +33,14 @@ import (
 	"go-spring.dev/spring/internal/utils/assert"
 	"go-spring.dev/web"
 )
+
+func newTestApp(opts ...gs.AppOption) *gs.App {
+	baseOpts := []gs.AppOption{gs.WithoutSystemEnv(), gs.WithoutCmdArgs(), gs.WithoutBanner()}
+	app := gs.NewApp(append(baseOpts, opts...)...)
+	app.Configuration(new(serverConfiguration)).
+		On(cond.OnProperty("http.addr"))
+	return app
+}
 
 type emptyLocator struct{}
 
@@ -46,21 +57,8 @@ func getFreeAddr(t *testing.T) string {
 	return addr
 }
 
-type startedHook struct {
-	ch chan struct{}
-}
-
-func (h *startedHook) OnAppStart(ctx context.Context) { close(h.ch) }
-func (h *startedHook) OnAppStop(ctx context.Context)  {}
-
 func TestServerConfigurationDisabledWithoutAddr(t *testing.T) {
-	app := gs.NewApp()
-	_ = app.Property("spring.config.banner", "false")
-	app.Configuration(new(serverConfiguration)).
-		On(cond.OnProperty("http.addr"))
-
-	started := make(chan struct{})
-	app.Object(&startedHook{ch: started})
+	app := newTestApp()
 
 	var checked bool
 	app.Provide(func(ctx gs.Context) *struct{} {
@@ -71,15 +69,9 @@ func TestServerConfigurationDisabledWithoutAddr(t *testing.T) {
 		return &struct{}{}
 	})
 
-	done := make(chan error, 1)
-	go func() {
-		done <- app.Run(&emptyLocator{})
-	}()
-
-	<-started
-	app.Shutdown("test done")
-	assert.Nil(t, <-done)
+	assert.Nil(t, app.Start(context.Background(), &emptyLocator{}))
 	assert.True(t, checked)
+	assert.Nil(t, app.Stop(context.Background()))
 }
 
 type testEndpoint struct {
@@ -96,17 +88,11 @@ func (e *testEndpoint) OnInit(ctx context.Context) error {
 func TestServerConfigurationStartAndStop(t *testing.T) {
 	addr := getFreeAddr(t)
 
-	app := gs.NewApp()
-	_ = app.Property("spring.config.banner", "false")
+	app := newTestApp()
 	_ = app.Property("http.addr", addr)
-	app.Configuration(new(serverConfiguration)).
-		On(cond.OnProperty("http.addr"))
 	app.Object(new(testEndpoint))
 
-	done := make(chan error, 1)
-	go func() {
-		done <- app.Run(&emptyLocator{})
-	}()
+	assert.Nil(t, app.Start(context.Background(), &emptyLocator{}))
 
 	// Wait until the server accepts HTTP connections.
 	var resp *http.Response
@@ -126,39 +112,50 @@ func TestServerConfigurationStartAndStop(t *testing.T) {
 	assert.Equal(t, resp.StatusCode, http.StatusOK)
 	assert.Equal(t, strings.TrimSpace(string(body)), `{"code":0,"data":"pong"}`)
 
-	app.Shutdown("test done")
-	select {
-	case runErr := <-done:
-		assert.Nil(t, runErr)
-	case <-time.After(3 * time.Second):
-		t.Fatal("app did not shutdown in time")
-	}
+	assert.Nil(t, app.Stop(context.Background()))
 }
 
-func TestServerConfigurationBindFailureTriggersGracefulShutdown(t *testing.T) {
+type syncBuf struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (s *syncBuf) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.Write(p)
+}
+
+func (s *syncBuf) String() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.String()
+}
+
+func TestServerConfigurationBindFailureLogsError(t *testing.T) {
 	// Occupy a local port so web.Server.Run() fails with bind error.
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	assert.Nil(t, err)
 	defer ln.Close()
 
-	app := gs.NewApp()
-	_ = app.Property("spring.config.banner", "false")
+	var logs syncBuf
+	logger := slog.New(slog.NewTextHandler(&logs, nil))
+
+	app := newTestApp(gs.WithLogger("web-test", logger, true))
 	_ = app.Property("http.addr", ln.Addr().String())
-	app.Configuration(new(serverConfiguration)).
-		On(cond.OnProperty("http.addr"))
 
-	done := make(chan error, 1)
-	go func() {
-		done <- app.Run(&emptyLocator{})
-	}()
+	assert.Nil(t, app.Start(context.Background(), &emptyLocator{}))
 
-	select {
-	case runErr := <-done:
-		assert.Error(t, runErr, "failed to start http server")
-	case <-time.After(3 * time.Second):
-		app.Shutdown("timeout")
-		t.Fatal("expected graceful shutdown on server bind failure")
+	// Wait briefly for background goroutine to log bind error.
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if strings.Contains(logs.String(), "failed to start http server") {
+			break
+		}
+		time.Sleep(15 * time.Millisecond)
 	}
+	assert.True(t, strings.Contains(logs.String(), "failed to start http server"))
+	assert.Nil(t, app.Stop(context.Background()))
 }
 
 type slowEndpoint struct {
@@ -179,12 +176,12 @@ func (e *slowEndpoint) OnInit(ctx context.Context) error {
 func TestServerConfigurationShutdownTimeoutLogsError(t *testing.T) {
 	addr := getFreeAddr(t)
 
-	app := gs.NewApp()
-	_ = app.Property("spring.config.banner", "false")
+	var logs syncBuf
+	logger := slog.New(slog.NewTextHandler(&logs, nil))
+
+	app := newTestApp(gs.WithLogger("web-shutdown", logger, true))
 	_ = app.Property("http.addr", addr)
 	_ = app.Property("spring.app.shutdown-timeout", "30ms")
-	app.Configuration(new(serverConfiguration)).
-		On(cond.OnProperty("http.addr"))
 
 	ep := &slowEndpoint{
 		entered: make(chan struct{}),
@@ -193,15 +190,10 @@ func TestServerConfigurationShutdownTimeoutLogsError(t *testing.T) {
 	defer close(ep.release)
 	app.Object(ep)
 
-	done := make(chan error, 1)
-	go func() {
-		done <- app.Run(&emptyLocator{})
-	}()
+	assert.Nil(t, app.Start(context.Background(), &emptyLocator{}))
 
 	// Trigger an in-flight slow request so Shutdown exceeds the 30ms deadline.
-	reqDone := make(chan struct{})
 	go func() {
-		defer close(reqDone)
 		deadline := time.Now().Add(2 * time.Second)
 		for time.Now().Before(deadline) {
 			resp, err := http.Get("http://" + addr + "/slow")
@@ -221,15 +213,10 @@ func TestServerConfigurationShutdownTimeoutLogsError(t *testing.T) {
 	select {
 	case <-ep.entered:
 	case <-time.After(2 * time.Second):
-		app.Shutdown("timeout")
+		_ = app.Stop(context.Background())
 		t.Fatal("slow handler was never reached")
 	}
 
-	app.Shutdown("force timeout shutdown")
-	select {
-	case runErr := <-done:
-		assert.Nil(t, runErr)
-	case <-time.After(3 * time.Second):
-		t.Fatal("app did not finish shutdown after timeout")
-	}
+	assert.Nil(t, app.Stop(context.Background()))
+	assert.True(t, strings.Contains(logs.String(), "http server shutdown failed"))
 }

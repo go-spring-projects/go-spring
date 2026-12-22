@@ -18,7 +18,6 @@ package gs
 
 import (
 	"errors"
-	"fmt"
 	"reflect"
 
 	"go-spring.dev/spring/conf"
@@ -42,7 +41,7 @@ func (c *container) Resolve(s string) (string, error) {
 	return c.properties.Resolve(s)
 }
 
-func (c *container) Bind(i interface{}, args ...conf.BindArg) error {
+func (c *container) Bind(i any, args ...conf.BindArg) error {
 	return c.properties.Bind(i, args...)
 }
 
@@ -70,7 +69,7 @@ func (c *container) Find(selector BeanSelector) ([]utils.BeanDefinition, error) 
 // When i is an array or slice, it also represents retrieving any number of bean objects. However, it sorts the retrieved bean objects. If no selector is provided or the selector is "*",
 // it sorts the bean objects based on the order value of the beans. This mode is called automatic mode. Otherwise, it sorts the bean objects based on the provided selector list. This mode is called assigned mode.
 // The difference between this method and the Find method is that Get guarantees that all returned bean objects have completed property binding and dependency injection, while Find only guarantees that the returned bean objects are valid, i.e., not marked for deletion.
-func (c *container) Get(i interface{}, selectors ...BeanSelector) error {
+func (c *container) Get(i any, selectors ...BeanSelector) error {
 
 	if i == nil {
 		return errors.New("i can't be nil")
@@ -100,7 +99,7 @@ func (c *container) Get(i interface{}, selectors ...BeanSelector) error {
 // Wire If the input to Wire is a bean object, it performs property binding and dependency injection on that bean object.
 // If the input is a constructor, it immediately executes that constructor and then performs property binding and dependency injection on the returned result.
 // In both cases, the function returns the actual value of the bean object after its execution is complete.
-func (c *container) Wire(objOrCtor interface{}, ctorArgs ...arg.Arg) (interface{}, error) {
+func (c *container) Wire(objOrCtor any, ctorArgs ...arg.Arg) (any, error) {
 
 	if objOrCtor == nil {
 		return nil, errors.New("objOrCtor can't be nil")
@@ -118,7 +117,7 @@ func (c *container) Wire(objOrCtor interface{}, ctorArgs ...arg.Arg) (interface{
 	return b.Interface(), nil
 }
 
-func (c *container) Invoke(fn interface{}, args ...arg.Arg) ([]interface{}, error) {
+func (c *container) Invoke(fn any, args ...arg.Arg) ([]any, error) {
 
 	if !utils.IsFuncType(reflect.TypeOf(fn)) {
 		return nil, errors.New("fn should be func type")
@@ -130,14 +129,6 @@ func (c *container) Invoke(fn interface{}, args ...arg.Arg) ([]interface{}, erro
 
 	stack := newWiringStack(c.getLogger())
 
-	defer func() {
-		if len(stack.frames) > 0 {
-			if logger := c.getLogger(); logger != nil {
-				logger.Debug(fmt.Sprintf("wiring path %s", stack.path()))
-			}
-		}
-	}()
-
 	r, err := arg.Bind(fn, args, 1)
 	if err != nil {
 		return nil, err
@@ -145,10 +136,10 @@ func (c *container) Invoke(fn interface{}, args ...arg.Arg) ([]interface{}, erro
 
 	ret, err := r.Call(&argContext{c: c, stack: stack})
 	if err != nil {
-		return nil, err
+		return nil, newWiringError("invoke failed", stack, err)
 	}
 
-	var a []interface{}
+	var a []any
 	for _, v := range ret {
 		a = append(a, v.Interface())
 	}
