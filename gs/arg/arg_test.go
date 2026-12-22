@@ -418,5 +418,16 @@ func TestBind(t *testing.T) {
 		assert.Nil(t, err)
 		_, err = cbOptCallErr.Call(ctx)
 		assert.Error(t, err, "opt bind err")
+
+		// Verify ArgError Error() and Unwrap() for both option and regular args
+		var outerArgErr *ArgError
+		assert.True(t, errors.As(err, &outerArgErr))
+		assert.False(t, outerArgErr.IsOption)
+		assert.True(t, outerArgErr.Unwrap() != nil)
+		innerArgErr, ok := outerArgErr.Err.(*ArgError)
+		assert.True(t, ok)
+		assert.True(t, innerArgErr.IsOption)
+		assert.Error(t, innerArgErr, "resolve option")
+		assert.Error(t, outerArgErr, "resolve method bean")
 	})
 }

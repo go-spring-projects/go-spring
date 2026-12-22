@@ -178,6 +178,26 @@ func newArgList(fnType reflect.Type, args []Arg) (*argList, error) {
 	return &argList{fnType: fnType, args: fnArgs}, nil
 }
 
+// ArgError describes an error that occurred while resolving a Callable argument.
+type ArgError struct {
+	FnType    reflect.Type
+	Index     int
+	ParamType reflect.Type
+	IsOption  bool
+	Err       error
+}
+
+func (e *ArgError) Error() string {
+	if e.IsOption {
+		return fmt.Sprintf("resolve option %s at arg %d (%s): %v", e.FnType, e.Index, e.ParamType, e.Err)
+	}
+	return fmt.Sprintf("resolve method bean %s at arg %d (%s): %v", e.FnType, e.Index, e.ParamType, e.Err)
+}
+
+func (e *ArgError) Unwrap() error {
+	return e.Err
+}
+
 // get returns all processed Args value. fileLine is the binding position of Callable.
 func (r *argList) get(ctx Context, fileLine string) ([]reflect.Value, error) {
 
@@ -198,7 +218,12 @@ func (r *argList) get(ctx Context, fileLine string) ([]reflect.Value, error) {
 		// option arg may not return a value when the condition is not met.
 		v, err := r.getArg(ctx, arg, t, fileLine)
 		if err != nil {
-			return nil, fmt.Errorf("resolver method bean: %s at arg %d error: %w", fnType.String(), idx, err)
+			return nil, &ArgError{
+				FnType:    fnType,
+				Index:     idx,
+				ParamType: t,
+				Err:       err,
+			}
 		}
 		if v.IsValid() {
 			result = append(result, v)
@@ -313,6 +338,9 @@ func (arg *optionArg) call(ctx Context) (reflect.Value, error) {
 
 	out, err := arg.r.Call(ctx)
 	if err != nil {
+		if argErr, ok := err.(*ArgError); ok {
+			argErr.IsOption = true
+		}
 		return reflect.Value{}, err
 	}
 	return out[0], nil
