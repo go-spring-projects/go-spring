@@ -139,11 +139,11 @@ func init() {
 
 ```
 func OnBean(selector BeanSelector) 
-func OnExpression(expression string)
+func OnExpression(expression string) // 基于 expr-lang/expr，内置函数：has(k)、prop(k, def...)、val(k, def...)、hasBean(selector)
 func OnMatches(fn func(ctx Context) (bool, error)) 
 func OnMissingBean(selector BeanSelector) 
 func OnMissingProperty(name string) 
-func OnProfile(profile string)
+func OnProfile(profile string) // 支持逗号分隔的多 profile（如 spring.config.profiles=dev,local）
 func OnProperty(name string, options ...PropertyOption)
 func OnSingleBean(selector BeanSelector) 
 ```
@@ -158,7 +158,9 @@ func OnSingleBean(selector BeanSelector)
 1. 加载 `./config/application.{yaml|properties|toml}`。
 2. 加载 `./config/application-{profiles}.{yaml|properties|toml}`。
 3. 加载前缀为`GS_`的环境变量。
-4. 加载命令行参数 `-D key=value`。
+4. 加载命令行参数 `-D key=value` 或 `-Dkey=value`。
+
+> 说明：显式配置的空字符串（`""`）会优先覆盖默认值（`${key:=default}`）；可通过 `spring.app.shutdown-timeout` 配置 `OnAppStop` 的优雅停机超时时间（默认 `30s`）。
 
 配置加载得越早，优先级越低，这意味着它可能会被具有更高优先级的后续配置覆盖。
 

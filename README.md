@@ -139,11 +139,11 @@ According to the conditions specified at registration, you can control whether t
 
 ```
 func OnBean(selector BeanSelector) 
-func OnExpression(expression string)
+func OnExpression(expression string) // supports expr-lang/expr with helpers: has(k), prop(k, def...), val(k, def...), hasBean(selector)
 func OnMatches(fn func(ctx Context) (bool, error)) 
 func OnMissingBean(selector BeanSelector) 
 func OnMissingProperty(name string) 
-func OnProfile(profile string)
+func OnProfile(profile string) // supports comma-separated multi-profiles in spring.config.profiles
 func OnProperty(name string, options ...PropertyOption)
 func OnSingleBean(selector BeanSelector) 
 ```
@@ -158,7 +158,9 @@ The default we will try to load all the supported file formats from `./config/`,
 1. Load `./config/application.{yaml|properties|toml}`.
 2. Load `./config/application-{profiles}.{yaml|properties|toml}`.
 3. Load environment variables starting with `GS_`.
-4. Load command line args of `-D key=value`.
+4. Load command line args of `-D key=value` or `-Dkey=value`.
+
+> Note: Explicitly configured empty string values (`""`) override default values (`${key:=default}`). You can configure graceful shutdown timeout for `OnAppStop` via `spring.app.shutdown-timeout` (default `30s`).
 
 The earlier the configuration is loaded, the lower the priority, which means that it may be overwritten by subsequent configurations with higher priorities.
 
