@@ -133,9 +133,11 @@ func TestDynamic(t *testing.T) {
 	}
 
 	{
+		// Atomic refresh: because wrapper.int=9 fails validation, neither cfg nor wrapper should be partially updated.
 		b, _ := json.Marshal(cfg)
-		assert.Equal(t, string(b), `{"Int":1,"Float":5.1,"Map":{"a":"9","b":"8"},"Slice":["7","6"]}`)
+		assert.Equal(t, string(b), `{"Int":4,"Float":2.3,"Map":{"a":"1","b":"2"},"Slice":["3","4"]}`)
 		b, _ = json.Marshal(wrapper)
 		assert.Equal(t, string(b), `{"Wrapper":{"Int":3,"Float":1.5,"Map":{"a":"9","b":"8"},"Slice":["4","6"]}}`)
+		assert.Equal(t, c.Properties().Get("int"), "4")
 	}
 }

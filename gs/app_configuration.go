@@ -17,7 +17,7 @@
 package gs
 
 import (
-	"io/ioutil"
+	"io"
 	"os"
 	"path/filepath"
 
@@ -92,7 +92,7 @@ func (e *AppConfiguration) loadProperties(props *conf.Properties) error {
 	}()
 
 	for _, resource := range resources {
-		b, err := ioutil.ReadAll(resource)
+		b, err := io.ReadAll(resource)
 		if err != nil {
 			return err
 		}
@@ -101,7 +101,9 @@ func (e *AppConfiguration) loadProperties(props *conf.Properties) error {
 			return err
 		}
 		for _, key := range p.Keys() {
-			props.Set(key, p.Get(key))
+			if err := props.Set(key, p.Get(key)); err != nil {
+				return err
+			}
 		}
 	}
 

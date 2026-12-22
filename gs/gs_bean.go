@@ -20,6 +20,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"reflect"
 	"runtime"
 	"strings"
@@ -318,14 +319,22 @@ func (d *BeanDefinition) constructor(ctx Context) error {
 	return nil
 }
 
-func (d *BeanDefinition) destructor() {
+func (d *BeanDefinition) destructor(ctx context.Context, logger *Logger) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	if d.destroy != nil {
 		fnValue := reflect.ValueOf(d.destroy)
 		fnValues := []reflect.Value{d.Value()}
 		if fnValue.Type().NumIn() > 1 {
-			fnValues = append(fnValues, reflect.ValueOf(context.Background()))
+			fnValues = append(fnValues, reflect.ValueOf(ctx))
 		}
-		fnValue.Call([]reflect.Value{d.Value()})
+		out := fnValue.Call(fnValues)
+		if len(out) > 0 && !out[0].IsNil() {
+			if err, ok := out[0].Interface().(error); ok && err != nil && logger != nil {
+				logger.Error("bean destroy failed", slog.String("bean", d.ID()), slog.Any("err", err))
+			}
+		}
 	}
 
 	if f, ok := d.Interface().(BeanDestroy); ok {

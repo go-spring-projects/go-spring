@@ -27,6 +27,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -3198,4 +3199,417 @@ func TestBeanDestroy(t *testing.T) {
 	assert.Equal(t, bb.markDestroy, false)
 	assert.Equal(t, bc.markDestroy, false)
 
+}
+
+type destroyWithCtxBean struct {
+	gotCtx    bool
+	destroyed bool
+}
+
+func (b *destroyWithCtxBean) DestroyCtx(ctx context.Context) {
+	b.gotCtx = ctx != nil && FromContext(ctx) != nil
+	b.destroyed = true
+}
+
+func (b *destroyWithCtxBean) DestroyCtxErr(ctx context.Context) error {
+	b.gotCtx = ctx != nil && FromContext(ctx) != nil
+	b.destroyed = true
+	return errors.New("destroy err")
+}
+
+type cfgWithExtraNewMethods struct{}
+
+func (c *cfgWithExtraNewMethods) NewVoid()                    {}
+func (c *cfgWithExtraNewMethods) NewTriple() (int, int, int)  { return 1, 2, 3 }
+func (c *cfgWithExtraNewMethods) NewNilBD() *BeanDefinition   { return nil }
+func (c *cfgWithExtraNewMethods) NewValid() *struct{ V int }  { return &struct{ V int }{V: 9} }
+
+func TestPhase1Regressions(t *testing.T) {
+	t.Run("destroy with context argument and error return", func(t *testing.T) {
+		c := New()
+		b1 := new(destroyWithCtxBean)
+		b2 := new(destroyWithCtxBean)
+		c.Object(b1).Name("b1").Destroy((*destroyWithCtxBean).DestroyCtx)
+		c.Object(b2).Name("b2").Destroy((*destroyWithCtxBean).DestroyCtxErr)
+		assert.Nil(t, c.Refresh())
+		c.Close()
+		assert.True(t, b1.destroyed && b1.gotCtx)
+		assert.True(t, b2.destroyed && b2.gotCtx)
+	})
+
+	t.Run("close after early refresh failure does not panic", func(t *testing.T) {
+		c := New()
+		assert.Nil(t, c.OnProperty("missing.required", func(v int) {}))
+		err := c.Refresh()
+		assert.NotNil(t, err)
+		c.Close()
+	})
+
+	t.Run("configuration ignores New* with 0 or 3+ returns", func(t *testing.T) {
+		c := New()
+		c.Configuration(new(cfgWithExtraNewMethods))
+		assert.Nil(t, c.Refresh())
+		c.Close()
+	})
+
+	t.Run("collectBeans preserves explicit tag order while sorting wildcard by order", func(t *testing.T) {
+		type item struct{ Name string }
+		type holder struct {
+			Assigned []*item `autowire:"c,*,a"`
+			Auto     []*item `autowire:""`
+		}
+		c := New()
+		c.Object(&item{Name: "a"}).Name("a").Order(1)
+		c.Object(&item{Name: "b1"}).Name("b1").Order(20)
+		c.Object(&item{Name: "b2"}).Name("b2").Order(10)
+		c.Object(&item{Name: "c"}).Name("c").Order(30)
+		h := new(holder)
+		c.Object(h)
+		assert.Nil(t, c.Refresh())
+
+		// Assigned: c first, then wildcard sorted by order (b2=10, b1=20), then a last.
+		assert.Equal(t, len(h.Assigned), 4)
+		assert.Equal(t, h.Assigned[0].Name, "c")
+		assert.Equal(t, h.Assigned[1].Name, "b2")
+		assert.Equal(t, h.Assigned[2].Name, "b1")
+		assert.Equal(t, h.Assigned[3].Name, "a")
+
+		// Auto: sorted by order (a=1, b2=10, b1=20, c=30).
+		assert.Equal(t, len(h.Auto), 4)
+		assert.Equal(t, h.Auto[0].Name, "a")
+		assert.Equal(t, h.Auto[1].Name, "b2")
+		assert.Equal(t, h.Auto[2].Name, "b1")
+		assert.Equal(t, h.Auto[3].Name, "c")
+	})
+
+	t.Run("Invoke and Find return error when container auto-cleared", func(t *testing.T) {
+		c := New()
+		c.Object(&struct{ V int }{V: 1})
+		assert.Nil(t, c.Refresh())
+		ctx := c.(Context)
+		_, err := ctx.Invoke(func() {})
+		assert.Error(t, err, "Ioc container is auto cleared")
+
+		_, err = c.(*container).Find("any")
+		assert.Error(t, err, "Ioc container is auto cleared")
+	})
+
+	t.Run("Go panic racing with Refresh has no logger data race", func(t *testing.T) {
+		c := New()
+		c.(Context).Go(func(ctx context.Context) {
+			panic("early goroutine panic")
+		})
+		assert.Nil(t, c.Refresh())
+		c.Close()
+	})
+
+	t.Run("concurrent Get Wire Invoke after Refresh with contextAware", func(t *testing.T) {
+		type dep struct{ V int }
+		type aware struct {
+			Ctx Context `autowire:""`
+		}
+		type target struct {
+			Dep *dep    `autowire:""`
+			Ctx Context `autowire:""`
+		}
+		c := New()
+		c.Object(&dep{V: 42})
+		aw := new(aware)
+		c.Object(aw)
+		assert.Nil(t, c.Refresh())
+
+		var wg sync.WaitGroup
+		for i := 0; i < 16; i++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				var d *dep
+				assert.Nil(t, aw.Ctx.Get(&d))
+				assert.Equal(t, d.V, 42)
+
+				obj, err := aw.Ctx.Wire(new(target))
+				assert.Nil(t, err)
+				assert.Equal(t, obj.(*target).Dep.V, 42)
+
+				res, err := aw.Ctx.Invoke(func(x *dep) int { return x.V })
+				assert.Nil(t, err)
+				assert.Equal(t, res[0], 42)
+			}()
+		}
+		wg.Wait()
+	})
+}
+
+type cfgSkipNonBean struct{}
+
+func (c *cfgSkipNonBean) NewScalar() int                        { return 1 }
+func (c *cfgSkipNonBean) NewScalarErr() (int, error)            { return 1, nil }
+func (c *cfgSkipNonBean) NewNilBDErr() (*BeanDefinition, error) { return nil, nil }
+
+type cfgBadParamBD struct{}
+
+func (c *cfgBadParamBD) NewWithParam(a int) *BeanDefinition { return nil }
+
+type cfgBadParamBDErr struct{}
+
+func (c *cfgBadParamBDErr) NewWithParam(a int) (*BeanDefinition, error) { return nil, nil }
+
+type cfgBadSecondRet struct{}
+
+func (c *cfgBadSecondRet) NewBadRet() (*struct{ V int }, int) { return nil, 0 }
+
+type cfgBDErrFail struct{}
+
+func (c *cfgBDErrFail) NewFail() (*BeanDefinition, error) { return nil, errors.New("bd err") }
+
+type multiParent struct{}
+
+func (m *multiParent) NewChild() *struct{ C int } { return &struct{ C int }{C: 1} }
+
+type unexportedInterface interface {
+	Ping() string
+}
+
+type unexportedImpl struct{}
+
+func (u *unexportedImpl) Ping() string { return "pong" }
+
+func TestContainerAndBeanEdgeCases(t *testing.T) {
+	t.Run("OnProperty, Property, Refresh state checks", func(t *testing.T) {
+		c := New()
+		assert.Error(t, c.OnProperty("k", "not-func"), "fn should be a func")
+		assert.Error(t, c.OnProperty("k", func() {}), "fn should be a func")
+		assert.Error(t, c.OnProperty("k", func(a int) int { return a }), "fn should be a func")
+		assert.Nil(t, c.Refresh())
+		assert.Error(t, c.Refresh(), "container already refreshed")
+		assert.Error(t, c.OnProperty("k", func(a int) {}), "should call before Refresh")
+		assert.Error(t, c.Property("k", "v"), "should call before Refresh")
+		assert.Panic(t, func() { c.Object(&struct{}{}) }, "should call before Refresh")
+	})
+
+	t.Run("duplicate bean ID and bean validation errors", func(t *testing.T) {
+		c := New()
+		c.Object(&struct{ A int }{}).Name("dup")
+		c.Object(&struct{ A int }{}).Name("dup")
+		assert.Error(t, c.Refresh(), "found duplicate beans")
+
+		assert.Panic(t, func() { NewBean((*struct{ A int })(nil)) }, "bean can't be nil")
+		assert.Panic(t, func() { NewBean(new(*int)) }, "bean must be ref type")
+		assert.Panic(t, func() { NewBean(func() int { return 1 }) }, "bean must be ref type")
+
+		// Export using reflect.Type directly and destructor with nil ctx
+		bd := NewBean(new(unexportedImpl)).Export(reflect.TypeOf((*unexportedInterface)(nil)).Elem())
+		assert.Equal(t, len(bd.exports), 1)
+		bd.destructor(nil, nil)
+	})
+
+	t.Run("Configuration edge cases and panics", func(t *testing.T) {
+		c := New()
+		c.Configuration(new(cfgSkipNonBean))
+		assert.Nil(t, c.Refresh())
+
+		assert.Panic(t, func() { New().Configuration(new(cfgBadParamBD)) }, "non-parameter constructor required")
+		assert.Panic(t, func() { New().Configuration(new(cfgBadParamBDErr)) }, "non-parameter constructor required")
+		assert.Panic(t, func() { New().Configuration(new(cfgBadSecondRet)) }, "second return type must be error")
+		assert.Panic(t, func() { New().Configuration(new(cfgBDErrFail)) }, "bd err")
+	})
+
+	t.Run("resolveBean multiple parents and condition error", func(t *testing.T) {
+		c := New()
+		c.Object(&multiParent{}).Name("p1")
+		c.Object(&multiParent{}).Name("p2")
+		c.Provide((*multiParent).NewChild)
+		assert.Error(t, c.Refresh(), "found 2 parent beans")
+
+		c2 := New()
+		c2.Object(&struct{ X int }{}).On(cond.OnMatches(func(ctx cond.Context) (bool, error) {
+			return false, errors.New("resolve cond err")
+		}))
+		assert.Error(t, c2.Refresh(), "resolve cond err")
+	})
+
+	t.Run("wireStruct logger, lazy, value tag, and wireByTag errors", func(t *testing.T) {
+		// wrong logger field type
+		c1 := New()
+		c1.Object(&struct {
+			L string `logger:""`
+		}{})
+		assert.Error(t, c1.Refresh(), "expects type")
+
+		// unresolvable logger property tag
+		c2 := New()
+		c2.Object(&struct {
+			L *Logger `logger:"${missing.logger.name}"`
+		}{})
+		assert.Error(t, c2.Refresh(), "failed resolve logger name")
+
+		// unknown logger name
+		c3 := New()
+		c3.Object(&struct {
+			L *Logger `logger:"definitely-missing-logger"`
+		}{})
+		assert.Error(t, c3.Refresh(), "not provide")
+
+		// lazy without AllowCircularReferences
+		c4 := New()
+		c4.Object(&struct {
+			B *BeanZero `autowire:",lazy"`
+		}{})
+		assert.Error(t, c4.Refresh(), "AllowCircularReferences")
+
+		// value:"-" ignored & bad value tag syntax & embedded struct value error
+		type innerVal struct {
+			N int `value:"${n}"`
+		}
+		c5 := New()
+		ignored := &struct {
+			Skip int `value:"-"`
+		}{Skip: 7}
+		c5.Object(ignored)
+		assert.Nil(t, c5.Refresh())
+		assert.Equal(t, ignored.Skip, 7)
+
+		c6 := New()
+		c6.Object(&struct {
+			Bad int `value:"invalid"`
+		}{})
+		assert.Error(t, c6.Refresh(), "invalid syntax")
+
+		c7 := New()
+		c7.Object(&struct {
+			innerVal `value:"${nested}"`
+		}{})
+		assert.Error(t, c7.Refresh(), "not exist")
+
+		c8 := New()
+		c8.Object(&struct {
+			innerVal
+		}{})
+		assert.Error(t, c8.Refresh(), "not exist")
+
+		// wireByTag with ${...} resolution (success and error)
+		c9 := New()
+		assert.Nil(t, c9.Property("target.bean", "b1"))
+		c9.Object(&BeanZero{Int: 99}).Name("b1")
+		holder := &struct {
+			Z *BeanZero `autowire:"${target.bean}"`
+		}{}
+		c9.Object(holder)
+		assert.Nil(t, c9.Refresh())
+		assert.Equal(t, holder.Z.Int, 99)
+
+		c10 := New()
+		c10.Object(&struct {
+			Z *BeanZero `autowire:"${no.such.prop}"`
+		}{})
+		assert.Error(t, c10.Refresh(), "not exist")
+	})
+
+	t.Run("getBean, filterBean, collectBeans edge and error paths", func(t *testing.T) {
+		// named interface lookup without Export
+		c1 := New()
+		c1.Object(new(unexportedImpl)).Name("myImpl")
+		h1 := &struct {
+			I unexportedInterface `autowire:"myImpl"`
+		}{}
+		c1.Object(h1)
+		assert.Nil(t, c1.Refresh())
+		assert.Equal(t, h1.I.Ping(), "pong")
+
+		// multiple primary beans error
+		c2 := New()
+		c2.Object(&BeanZero{Int: 1}).Name("p1").Primary()
+		c2.Object(&BeanZero{Int: 2}).Name("p2").Primary()
+		c2.Object(&struct {
+			Z *BeanZero `autowire:""`
+		}{})
+		assert.Error(t, c2.Refresh(), "found 2 primary beans")
+
+		// multiple matching beans without primary error
+		c3 := New()
+		c3.Object(&BeanZero{Int: 1}).Name("a1")
+		c3.Object(&BeanZero{Int: 2}).Name("a2")
+		c3.Object(&struct {
+			Z *BeanZero `autowire:""`
+		}{})
+		assert.Error(t, c3.Refresh(), "found 2 beans")
+
+		// invalid receiver type (*int)
+		c4 := New()
+		c4.Object(&struct {
+			Bad *int `autowire:""`
+		}{})
+		assert.Error(t, c4.Refresh(), "is not valid receiver type")
+
+		// array receiver in collectBeans
+		c5 := New()
+		c5.Object(&struct {
+			Arr [2]*BeanZero `autowire:""`
+		}{})
+		assert.Error(t, c5.Refresh(), "should be slice or map")
+
+		// invalid slice element receiver type
+		c6 := New()
+		c6.Object(&struct {
+			Bad []int `autowire:""`
+		}{})
+		assert.Error(t, c6.Refresh(), "is not valid receiver type")
+
+		// duplicate wildcard * in collection
+		c7 := New()
+		c7.Object(&BeanZero{Int: 1}).Name("x")
+		c7.Object(&struct {
+			List []*BeanZero `autowire:"*,*"`
+		}{})
+		assert.Error(t, c7.Refresh(), "more than one \\*")
+
+		// filterBean duplicate match error & missing non-nullable bean in collection
+		c8 := New()
+		c8.Object(&BeanZero{Int: 1}).Name("z1")
+		c8.Object(&BeanZero{Int: 2}).Name("z2")
+		c8.Object(&struct {
+			List []*BeanZero `autowire:"go-spring.dev/spring/gs/gs.BeanZero:"`
+		}{})
+		assert.Error(t, c8.Refresh(), "found 2 beans")
+
+		c9 := New()
+		c9.Object(&struct {
+			List []*BeanZero `autowire:"nonexistent"`
+		}{})
+		assert.Error(t, c9.Refresh(), "can't find bean")
+
+		// no beans collected for nullable vs non-nullable tags
+		c10 := New()
+		h10 := &struct {
+			List []*BeanZero `autowire:"a?,b?"`
+		}{}
+		c10.Object(h10)
+		assert.Nil(t, c10.Refresh())
+		assert.Equal(t, len(h10.List), 0)
+
+		c11 := New()
+		c11.Object(&struct {
+			List []*BeanZero `autowire:""`
+		}{})
+		assert.Error(t, c11.Refresh(), "no beans collected")
+
+		// wireTag String & toWireString formatting
+		wt := parseWireTag("pkg.Type:name?")
+		assert.Equal(t, wt.String(), "pkg.Type:name?")
+		assert.Equal(t, toWireString([]wireTag{wt, parseWireTag("other")}), "pkg.Type:name?,other")
+		assert.Equal(t, toWireTag(BeanDefinition{typeName: "t", name: "n"}).String(), "t:n")
+		assert.Equal(t, toWireTag((*BeanZero)(nil)).typeName, "go-spring.dev/spring/gs/gs.BeanZero")
+	})
+
+	t.Run("DependsOn error propagation and getLogger nil fallback", func(t *testing.T) {
+		c := New()
+		c.Object(&struct{ A int }{}).Name("a").DependsOn("b")
+		c.Object(&struct{ B int }{}).Name("b").On(cond.OnMatches(func(ctx cond.Context) (bool, error) {
+			return false, errors.New("dep cond err")
+		}))
+		assert.Error(t, c.Refresh(), "dep cond err")
+
+		raw := &container{}
+		assert.NotNil(t, raw.getLogger())
+	})
 }

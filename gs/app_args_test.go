@@ -39,6 +39,18 @@ func TestLoadCmdArgs(t *testing.T) {
 		assert.Equal(t, p.Get("language"), "go")
 		assert.Equal(t, p.Get("server"), "true")
 	})
+	t.Run("compact -Dkey=value and value starting with -D", func(t *testing.T) {
+		p := conf.New()
+		err := loadCmdArgs([]string{
+			"-Dapp.name=demo",
+			"-Ddebug",
+			"-D", "flag=-D",
+		}, p)
+		assert.Nil(t, err)
+		assert.Equal(t, p.Get("app.name"), "demo")
+		assert.Equal(t, p.Get("debug"), "true")
+		assert.Equal(t, p.Get("flag"), "-D")
+	})
 }
 
 func TestConvertEnv(t *testing.T) {

@@ -29,6 +29,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"go-spring.dev/spring/conf"
@@ -128,14 +129,14 @@ var _ Context = (*container)(nil)
 // or both dependency injection and property binding can be used together.
 type container struct {
 	*tempContainer
-	logger                  *Logger
+	logger                  atomic.Pointer[Logger]
 	ctx                     context.Context
 	cancel                  context.CancelFunc
 	dependencies            []*BeanDefinition
 	state                   refreshState
 	wg                      sync.WaitGroup
 	properties              *dync.Properties
-	contextAware            bool
+	contextAware            atomic.Bool
 	allowCircularReferences bool
 }
 
@@ -147,7 +148,7 @@ func New() Container {
 // NewContainer make a IoC container with Properties.
 func NewContainer(props *conf.Properties) Container {
 	ctx, cancel := context.WithCancel(context.Background())
-	return &container{
+	c := &container{
 		ctx:        ctx,
 		cancel:     cancel,
 		properties: dync.New(),
@@ -158,6 +159,19 @@ func NewContainer(props *conf.Properties) Container {
 			mapOfOnProperty: make(map[string]interface{}),
 		},
 	}
+	c.setLogger(GetLogger())
+	return c
+}
+
+func (c *container) setLogger(l *Logger) {
+	c.logger.Store(l)
+}
+
+func (c *container) getLogger() *Logger {
+	if l := c.logger.Load(); l != nil {
+		return l
+	}
+	return GetLogger()
 }
 
 // Context return context of IoC container.
@@ -268,8 +282,11 @@ func (c *container) Configuration(i interface{}) *BeanDefinition {
 				}
 
 				bdValues := method.Func.Call([]reflect.Value{bValue})
-				bdInst := bdValues[0].Interface()
-				bd = c.Accept(bdInst.(*BeanDefinition))
+				bdInst, ok := bdValues[0].Interface().(*BeanDefinition)
+				if !ok || bdInst == nil {
+					continue
+				}
+				bd = c.Accept(bdInst)
 			} else {
 				bd = c.Provide(method.Func.Interface())
 				// fix caller information
@@ -296,12 +313,15 @@ func (c *container) Configuration(i interface{}) *BeanDefinition {
 				}
 
 				bdValues := method.Func.Call([]reflect.Value{bValue})
-				bdInst := bdValues[0].Interface()
+				bdInst, ok := bdValues[0].Interface().(*BeanDefinition)
 				bdErr := bdValues[1].Interface()
 				if err, ok := bdErr.(error); ok && nil != err {
 					panic(fmt.Errorf("%s: %w", method.Type.String(), err))
 				}
-				bd = c.Accept(bdInst.(*BeanDefinition))
+				if !ok || bdInst == nil {
+					continue
+				}
+				bd = c.Accept(bdInst)
 			} else {
 				bd = c.Provide(method.Func.Interface())
 				// fix caller information
@@ -311,6 +331,12 @@ func (c *container) Configuration(i interface{}) *BeanDefinition {
 					bd.file, bd.line = parentBean.file, parentBean.line
 				}
 			}
+		default:
+			continue
+		}
+
+		if bd == nil {
+			continue
 		}
 
 		// Inherit the parent conditions
@@ -421,7 +447,7 @@ func (c *container) Refresh() (err error) {
 	}
 
 	c.state = Refreshing
-	c.logger = GetLogger()
+	c.setLogger(GetLogger())
 
 	for _, b := range c.beans {
 		c.registerBean(b)
@@ -450,7 +476,7 @@ func (c *container) Refresh() (err error) {
 		}
 	}
 
-	stack := newWiringStack(c.logger)
+	stack := newWiringStack(c.getLogger())
 
 	defer func() {
 		c.dependencies = stack.dependencies
@@ -466,7 +492,7 @@ func (c *container) Refresh() (err error) {
 
 	// 按照 bean id 升序注入，保证注入过程始终一致。
 	{
-		keys := utils.SortedKeys(beansById)
+		keys := utils.SortedKeysMap(beansById)
 		for _, s := range keys {
 			b := beansById[s]
 			if err = c.wireBean(b, stack); err != nil {
@@ -486,22 +512,32 @@ func (c *container) Refresh() (err error) {
 	c.state = Refreshed
 
 	cost := time.Now().Sub(start)
-	c.logger.Info(fmt.Sprintf("refresh %d beans cost %v", len(beansById), cost))
+	logger := c.getLogger()
+	if logger != nil {
+		logger.Info(fmt.Sprintf("refresh %d beans cost %v", len(beansById), cost))
+	}
 
-	if !c.contextAware {
+	if !c.contextAware.Load() {
 		c.clear()
 	}
 
-	c.logger.Info("container refreshed successfully")
+	if logger != nil {
+		logger.Info("container refreshed successfully")
+	}
 	return nil
 }
 
 func (c *container) registerBean(b *BeanDefinition) {
-	c.logger.Debug(fmt.Sprintf("register %s name:%q type:%q %s", b.getClass(), b.BeanName(), b.Type(), b.FileLine()))
+	logger := c.getLogger()
+	if logger != nil {
+		logger.Debug(fmt.Sprintf("register %s name:%q type:%q %s", b.getClass(), b.BeanName(), b.Type(), b.FileLine()))
+	}
 	c.beansByName[b.name] = append(c.beansByName[b.name], b)
 	c.beansByType[b.Type()] = append(c.beansByType[b.Type()], b)
 	for _, t := range b.exports {
-		c.logger.Debug(fmt.Sprintf("register %s name:%q type:%q %s", b.getClass(), b.BeanName(), t, b.FileLine()))
+		if logger != nil {
+			logger.Debug(fmt.Sprintf("register %s name:%q type:%q %s", b.getClass(), b.BeanName(), t, b.FileLine()))
+		}
 		c.beansByType[t] = append(c.beansByType[t], b)
 	}
 }
@@ -525,7 +561,8 @@ func (c *container) resolveBean(b *BeanDefinition) error {
 			}
 			n := len(parents)
 			if n > 1 {
-				msg := fmt.Sprintf("found %d parent beans, bean:%q type:%q [", n, selector, b.t.In(0))
+				parentType, _ := b.f.In(0)
+				msg := fmt.Sprintf("found %d parent beans, bean:%q type:%q [", n, selector, parentType)
 				for _, b := range parents {
 					msg += "( " + b.String() + " ), "
 				}
@@ -879,7 +916,7 @@ func (c *container) wireStruct(v reflect.Value, t reflect.Type, param conf.BindP
 				stack.lazyFields = append(stack.lazyFields, f)
 			} else {
 				if ft.Type == contextType {
-					c.contextAware = true
+					c.contextAware.Store(true)
 				}
 				if err := c.wireByTag(fv, tag, stack); err != nil {
 					return err //fmt.Errorf("%q wired error: %w", fieldPath, err)
@@ -1174,6 +1211,7 @@ func (c *container) collectBeans(v reflect.Value, tags []wireTag, nullable bool,
 
 		if foundAny {
 			anyBeans = append(anyBeans, beans...)
+			sort.Stable(byOrder(anyBeans))
 		}
 
 		n := len(beforeAny) + len(anyBeans) + len(afterAny)
@@ -1182,6 +1220,8 @@ func (c *container) collectBeans(v reflect.Value, tags []wireTag, nullable bool,
 		arr = append(arr, anyBeans...)
 		arr = append(arr, afterAny...)
 		beans = arr
+	} else {
+		sort.Stable(byOrder(beans))
 	}
 
 	if len(beans) == 0 && !nullable {
@@ -1205,8 +1245,7 @@ func (c *container) collectBeans(v reflect.Value, tags []wireTag, nullable bool,
 	var ret reflect.Value
 	switch t.Kind() {
 	case reflect.Slice:
-		sort.Sort(byOrder(beans))
-		ret = reflect.MakeSlice(t, 0, 0)
+		ret = reflect.MakeSlice(t, 0, len(beans))
 		for _, b := range beans {
 			ret = reflect.Append(ret, b.Value())
 		}
@@ -1226,13 +1265,19 @@ func (c *container) Close() {
 	c.cancel()
 	c.wg.Wait()
 
-	c.logger.Info("goroutines exited")
-
-	for _, bean := range c.Dependencies(false) {
-		bean.destructor()
+	logger := c.getLogger()
+	if logger != nil {
+		logger.Info("goroutines exited")
 	}
 
-	c.logger.Info("container closed")
+	destroyCtx := WithContext(context.Background(), c)
+	for _, bean := range c.Dependencies(false) {
+		bean.destructor(destroyCtx, logger)
+	}
+
+	if logger != nil {
+		logger.Info("container closed")
+	}
 }
 
 // Go start a goroutine managed by the IoC container.
@@ -1242,7 +1287,9 @@ func (c *container) Go(fn func(ctx context.Context)) {
 		defer c.wg.Done()
 		defer func() {
 			if r := recover(); r != nil {
-				c.logger.Error(fmt.Sprint(r), slog.String("stack", string(debug.Stack())))
+				if logger := c.getLogger(); logger != nil {
+					logger.Error(fmt.Sprint(r), slog.String("stack", string(debug.Stack())))
+				}
 			}
 		}()
 		fn(c.ctx)

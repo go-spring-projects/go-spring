@@ -49,6 +49,9 @@ func (c *container) Bind(i interface{}, args ...conf.BindArg) error {
 // Find the bean objects that meet the specified conditions. Note that this function can only guarantee that the returned beans are valid, i.e.,
 // not marked for deletion, but it cannot guarantee that property binding and dependency injection have been completed.
 func (c *container) Find(selector BeanSelector) ([]utils.BeanDefinition, error) {
+	if nil == c.tempContainer {
+		return nil, errors.New("Ioc container is auto cleared, if you want use Find/Get/Wire/Invoke please use autowire tag to inject `gs.Context` ")
+	}
 	beans, err := c.findBean(selector)
 	if err != nil {
 		return nil, err
@@ -87,7 +90,7 @@ func (c *container) Get(i interface{}, selectors ...BeanSelector) error {
 		tags = append(tags, toWireTag(s))
 	}
 
-	stack := newWiringStack(c.logger)
+	stack := newWiringStack(c.getLogger())
 	if err := c.autowire(v.Elem(), tags, false, stack); nil != err || len(stack.beans) > 0 {
 		if nil != err {
 			err = fmt.Errorf("get bean failed\n%s\n↳%w", stack.path(), err)
@@ -113,7 +116,7 @@ func (c *container) Wire(objOrCtor interface{}, ctorArgs ...arg.Arg) (interface{
 	}
 
 	b := NewBean(objOrCtor, ctorArgs...)
-	stack := newWiringStack(c.logger)
+	stack := newWiringStack(c.getLogger())
 	if err := c.wireBean(b, stack); nil != err || len(stack.beans) > 0 {
 		if nil != err {
 			err = fmt.Errorf("get bean failed\n%s\n↳%w", stack.path(), err)
@@ -131,11 +134,17 @@ func (c *container) Invoke(fn interface{}, args ...arg.Arg) ([]interface{}, erro
 		return nil, errors.New("fn should be func type")
 	}
 
-	stack := newWiringStack(c.logger)
+	if nil == c.tempContainer {
+		return nil, errors.New("Ioc container is auto cleared, if you want use Get/Wire/Invoke please use autowire tag to inject `gs.Context` ")
+	}
+
+	stack := newWiringStack(c.getLogger())
 
 	defer func() {
 		if len(stack.beans) > 0 {
-			c.logger.Debug(fmt.Sprintf("wiring path %s", stack.path()))
+			if logger := c.getLogger(); logger != nil {
+				logger.Debug(fmt.Sprintf("wiring path %s", stack.path()))
+			}
 		}
 	}()
 

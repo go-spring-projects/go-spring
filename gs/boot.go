@@ -50,8 +50,9 @@ func OnProperty(key string, fn interface{}) {
 }
 
 // Property set property key/value.
-func Property(key string, fn interface{}) {
-	bootApp.Property(key, fn)
+func Property(key string, value interface{}) {
+	err := bootApp.Property(key, value)
+	utils.Panic(err).When(err != nil)
 }
 
 // Accept register bean to Ioc container.

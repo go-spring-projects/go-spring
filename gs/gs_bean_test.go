@@ -351,3 +351,35 @@ func TestNumMethod(t *testing.T) {
 	typ2 := reflect.TypeOf((*reCaller)(nil))
 	assert.True(t, typ1 == typ2)
 }
+
+func TestBeanDefinitionMetadataAndValidation(t *testing.T) {
+	assert.Equal(t, Deleted.String(), "Deleted")
+	assert.Equal(t, Default.String(), "Default")
+	assert.Equal(t, Resolving.String(), "Resolving")
+	assert.Equal(t, Resolved.String(), "Resolved")
+	assert.Equal(t, Creating.String(), "Creating")
+	assert.Equal(t, Created.String(), "Created")
+	assert.Equal(t, Wired.String(), "Wired")
+	assert.Equal(t, beanStatus(99).String(), "")
+
+	bd := NewBean(new(BeanZero)).Name("bz")
+	assert.Equal(t, bd.ID(), BeanID(new(BeanZero), "bz"))
+	assert.False(t, bd.Created())
+	assert.False(t, bd.Wired())
+
+	assert.Panic(t, func() {
+		bd.Init(123)
+	}, "init should be")
+
+	assert.Panic(t, func() {
+		bd.Destroy(func(a, b, c int) {})
+	}, "destroy should be")
+
+	assert.Panic(t, func() {
+		bd.Export(123)
+	}, "only interface type can be exported")
+
+	// duplicate export deduplication
+	bd2 := NewBean(new(RunStringer)).Export((*fmt.Stringer)(nil), (*fmt.Stringer)(nil))
+	assert.Equal(t, len(bd2.exports), 1)
+}

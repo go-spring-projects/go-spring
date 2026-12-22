@@ -17,11 +17,13 @@
 package arg
 
 import (
+	"errors"
 	"reflect"
 	"testing"
 
-	"github.com/golang/mock/gomock"
+	"go.uber.org/mock/gomock"
 	"go-spring.dev/spring/gs/cond"
+	"go-spring.dev/spring/internal/utils"
 	"go-spring.dev/spring/internal/utils/assert"
 )
 
@@ -247,5 +249,174 @@ func TestBind(t *testing.T) {
 		assert.Equal(t, gotOpts.name, "spring")
 		assert.Equal(t, gotOpts.age, 18)
 
+	})
+
+	t.Run("option with condition and Provide and Parent and errors", func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		defer ctrl.Finish()
+		ctx := NewMockContext(ctrl)
+
+		var got []string
+		optFn := func(opts ...string) { got = append(got, opts...) }
+		makeOpt := func(s string) string { return s }
+
+		c1 := cond.OnProperty("on")
+		c2 := cond.OnProperty("off")
+		ctx.EXPECT().Matches(c1).Return(true, nil)
+		ctx.EXPECT().Matches(c2).Return(false, nil)
+
+		cb, err := Bind(optFn, []Arg{
+			Option(makeOpt, Value("on")).On(c1),
+			Option(makeOpt, Value("off")).On(c2),
+		}, 1)
+		assert.Nil(t, err)
+		_, err = cb.Call(ctx)
+		assert.Nil(t, err)
+		assert.Equal(t, got, []string{"on"})
+
+		// Provide nested callable
+		nested := Provide(func(a int) int { return a * 2 }, Value(21))
+		var res int
+		outer, err := Bind(func(v int) error {
+			res = v
+			return nil
+		}, []Arg{nested}, 1)
+		assert.Nil(t, err)
+		_, err = outer.Call(ctx)
+		assert.Nil(t, err)
+		assert.Equal(t, res, 42)
+
+		// Callable returning error
+		errCb, err := Bind(func() (int, error) { return 0, errors.New("boom") }, nil, 1)
+		assert.Nil(t, err)
+		_, err = errCb.Call(ctx)
+		assert.Error(t, err, "boom")
+
+		// Arg / In / Parent inspection
+		type svc struct{}
+		methodCb, err := Bind(func(s *svc, n int) {}, []Arg{"", Value(1)}, 1)
+		assert.Nil(t, err)
+		a0, ok := methodCb.Arg(0)
+		assert.True(t, ok)
+		assert.Equal(t, a0, "")
+		_, ok = methodCb.Arg(99)
+		assert.False(t, ok)
+		in0, ok := methodCb.In(0)
+		assert.True(t, ok)
+		assert.Equal(t, in0, reflect.TypeOf((*svc)(nil)))
+		_, ok = methodCb.In(99)
+		assert.False(t, ok)
+		parent, ok := methodCb.Parent()
+		assert.True(t, ok)
+		assert.Equal(t, parent, reflect.TypeOf((*svc)(nil)))
+
+		// Error cases in newArgList
+		_, err = Bind(func() {}, []Arg{Value(1)}, 1)
+		assert.Error(t, err, "function has no args")
+
+		_, err = Bind(func(a int) {}, []Arg{Index(5, Value(1))}, 1)
+		assert.Error(t, err, "exceeds max index")
+
+		_, err = Bind(func(a, b int) {}, []Arg{R0(Value(1)), R0(Value(2))}, 1)
+		assert.Error(t, err, "found same index 0")
+
+		_, err = Bind(func(a, b int) {}, []Arg{R0(Value(1)), Value(2)}, 1)
+		assert.Error(t, err, "must have or have no index")
+
+		_, err = Bind(func(a int) {}, []Arg{Value(1), Value(2)}, 1)
+		assert.Error(t, err, "exceeds max index")
+
+		// Variadic non-option args (both 0 fixed args and >=1 fixed args)
+		var varGot []string
+		cbVar0, err := Bind(func(ss ...string) { varGot = ss }, []Arg{Value("a"), Value("b")}, 1)
+		assert.Nil(t, err)
+		_, err = cbVar0.Call(ctx)
+		assert.Nil(t, err)
+		assert.Equal(t, varGot, []string{"a", "b"})
+
+		var varHead int
+		cbVar1, err := Bind(func(n int, ss ...string) { varHead = n; varGot = ss }, []Arg{Value(9), Value("x"), Value("y")}, 1)
+		assert.Nil(t, err)
+		_, err = cbVar1.Call(ctx)
+		assert.Nil(t, err)
+		assert.Equal(t, varHead, 9)
+		assert.Equal(t, varGot, []string{"x", "y"})
+
+		// Mixed non-indexed then indexed, and second index out of bounds
+		_, err = Bind(func(a, b int) {}, []Arg{Value(1), R1(Value(2))}, 1)
+		assert.Error(t, err, "must have or have no index")
+		_, err = Bind(func(a, b int) {}, []Arg{R0(Value(1)), Index(5, Value(2))}, 1)
+		assert.Error(t, err, "exceeds max index")
+
+		// Nested Callable returning error and returning 0 results
+		nestedErr := Provide(func() (int, error) { return 0, errors.New("nested fail") })
+		cbNestedErr, err := Bind(func(v int) {}, []Arg{nestedErr}, 1)
+		assert.Nil(t, err)
+		_, err = cbNestedErr.Call(ctx)
+		assert.Error(t, err, "nested fail")
+
+		nestedVoid := Provide(func() {})
+		cbNestedVoid, err := Bind(func(v int) {}, []Arg{nestedVoid}, 1)
+		assert.Nil(t, err)
+		_, err = cbNestedVoid.Call(ctx)
+		assert.Error(t, err, "no result returned")
+
+		// BeanDefinition arg, default type selector arg, Parent() with BeanDefinition & non-bean receiver
+		mockBD := utils.NewMockBeanDefinition(ctrl)
+		mockBD.EXPECT().ID().Return("svc:primary")
+		ctx.EXPECT().Wire(gomock.Any(), "svc:primary").DoAndReturn(func(v reflect.Value, tag string) error {
+			v.Set(reflect.ValueOf(&svc{}))
+			return nil
+		})
+		cbBD, err := Bind(func(s *svc) {}, []Arg{mockBD}, 1)
+		assert.Nil(t, err)
+		parentBD, ok := cbBD.Parent()
+		assert.True(t, ok)
+		assert.Equal(t, parentBD, mockBD)
+		_, err = cbBD.Call(ctx)
+		assert.Nil(t, err)
+
+		cbNonBeanParent, err := Bind(func(n int) {}, []Arg{Value(1)}, 1)
+		assert.Nil(t, err)
+		_, ok = cbNonBeanParent.Parent()
+		assert.False(t, ok)
+
+		// Default type selector arg (non-string, non-BD) and Wire error
+		ctx.EXPECT().Wire(gomock.Any(), gomock.Any()).Return(errors.New("wire failed"))
+		cbWireErr, err := Bind(func(s *svc) {}, []Arg{(*svc)(nil)}, 1)
+		assert.Nil(t, err)
+		_, err = cbWireErr.Call(ctx)
+		assert.Error(t, err, "wire failed")
+
+		// Empty tag on value type defaults to "${}" and Bind error propagation
+		ctx.EXPECT().Bind(gomock.Any(), "${}").Return(errors.New("bind failed"))
+		cbBindErr, err := Bind(func(v int) {}, nil, 1)
+		assert.Nil(t, err)
+		_, err = cbBindErr.Call(ctx)
+		assert.Error(t, err, "bind failed")
+
+		// Unsupported parameter type (*int is neither value type nor bean receiver)
+		cbBadType, err := Bind(func(p *int) {}, nil, 1)
+		assert.Nil(t, err)
+		_, err = cbBadType.Call(ctx)
+		assert.Error(t, err, "error type \\*int")
+
+		// Option invalid func panics, option condition error, option call error
+		assert.Panic(t, func() { Option("not-a-func") }, "invalid option func")
+		assert.Panic(t, func() { Option(func() {}) }, "invalid option func")
+
+		cErr := cond.OnProperty("err")
+		ctx.EXPECT().Matches(cErr).Return(false, errors.New("cond err"))
+		cbOptCondErr, err := Bind(optFn, []Arg{Option(makeOpt, Value("x")).On(cErr)}, 1)
+		assert.Nil(t, err)
+		_, err = cbOptCondErr.Call(ctx)
+		assert.Error(t, err, "cond err")
+
+		optErrMaker := func(s string) string { return s }
+		ctx.EXPECT().Bind(gomock.Any(), "${bad}").Return(errors.New("opt bind err"))
+		cbOptCallErr, err := Bind(optFn, []Arg{Option(optErrMaker, "${bad}")}, 1)
+		assert.Nil(t, err)
+		_, err = cbOptCallErr.Call(ctx)
+		assert.Error(t, err, "opt bind err")
 	})
 }

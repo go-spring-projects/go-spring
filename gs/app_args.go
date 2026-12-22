@@ -27,22 +27,28 @@ import (
 // EnvPrefix environment variable prefix。
 const EnvPrefix = "GS_"
 
-// loadCmdArgs 加载以 -D key=value 或者 -D key[=true] 形式传入的命令行参数。
+// loadCmdArgs 加载以 -D key=value、-D key[=true] 或 -Dkey=value 形式传入的命令行参数。
 func loadCmdArgs(args []string, p *conf.Properties) error {
 	for i := 0; i < len(args); i++ {
 		s := args[i]
+		var kv string
 		if s == "-D" {
 			if i >= len(args)-1 {
 				return errors.New("cmd option -D needs arg")
 			}
-			next := args[i+1]
-			ss := strings.SplitN(next, "=", 2)
-			if len(ss) == 1 {
-				ss = append(ss, "true")
-			}
-			if err := p.Set(ss[0], ss[1]); err != nil {
-				return err
-			}
+			i++
+			kv = args[i]
+		} else if strings.HasPrefix(s, "-D") && len(s) > 2 {
+			kv = s[2:]
+		} else {
+			continue
+		}
+		ss := strings.SplitN(kv, "=", 2)
+		if len(ss) == 1 {
+			ss = append(ss, "true")
+		}
+		if err := p.Set(ss[0], ss[1]); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -59,7 +65,9 @@ func loadSystemEnv(p *conf.Properties) error {
 			propKey := strings.TrimPrefix(k, EnvPrefix)
 			propKey = strings.ReplaceAll(propKey, "_", ".")
 			propKey = strings.ToLower(propKey)
-			p.Set(propKey, v)
+			if err := p.Set(propKey, v); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

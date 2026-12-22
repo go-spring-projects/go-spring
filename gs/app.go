@@ -19,17 +19,59 @@ package gs
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/signal"
 	"reflect"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"syscall"
+	"time"
 	"unicode/utf8"
 
 	"go-spring.dev/spring/conf"
 	"go-spring.dev/spring/gs/arg"
+	"go-spring.dev/spring/internal/utils"
 )
+
+const defaultShutdownTimeout = 30 * time.Second
+
+type shutdownKey struct{}
+
+type shutdownFuncs struct {
+	shutdown    func(msg ...string)
+	shutdownErr func(err error, msg ...string)
+}
+
+func withShutdown(parent context.Context, fns shutdownFuncs) context.Context {
+	return context.WithValue(parent, shutdownKey{}, fns)
+}
+
+// ShutdownContext triggers graceful shutdown of the App associated with ctx,
+// falling back to the global boot app if none is attached.
+func ShutdownContext(ctx context.Context, msg ...string) {
+	if ctx != nil {
+		if fns, ok := ctx.Value(shutdownKey{}).(shutdownFuncs); ok && fns.shutdown != nil {
+			fns.shutdown(msg...)
+			return
+		}
+	}
+	Shutdown(msg...)
+}
+
+// ShutdownError triggers graceful shutdown of the App associated with ctx and
+// causes App.Run() to return err after shutdown completes.
+func ShutdownError(ctx context.Context, err error, msg ...string) {
+	if ctx != nil {
+		if fns, ok := ctx.Value(shutdownKey{}).(shutdownFuncs); ok && fns.shutdownErr != nil {
+			fns.shutdownErr(err, msg...)
+			return
+		}
+	}
+	bootApp.shutdownWithError(err, msg...)
+}
 
 // AppEvent start and stop events
 type AppEvent interface {
@@ -42,6 +84,8 @@ type App struct {
 	props     *conf.Properties
 	container *container
 	exitChan  chan struct{}
+	exitOnce  sync.Once
+	exitErr   atomic.Pointer[error]
 }
 
 // NewApp make a new App
@@ -91,8 +135,12 @@ func (app *App) run(resourceLocator ResourceLocator) error {
 	go func() {
 		ch := make(chan os.Signal, 1)
 		signal.Notify(ch, os.Interrupt, syscall.SIGTERM)
-		sig := <-ch
-		app.Shutdown("received signal: " + sig.String())
+		defer signal.Stop(ch)
+		select {
+		case sig := <-ch:
+			app.Shutdown("received signal: " + sig.String())
+		case <-app.exitChan:
+		}
 	}()
 
 	<-app.exitChan
@@ -105,11 +153,21 @@ func (app *App) run(resourceLocator ResourceLocator) error {
 
 	logger.Info("application exited")
 
+	if errPtr := app.exitErr.Load(); errPtr != nil {
+		return *errPtr
+	}
 	return nil
 }
 
+func (app *App) shutdownCallbacks() shutdownFuncs {
+	return shutdownFuncs{
+		shutdown:    app.Shutdown,
+		shutdownErr: app.shutdownWithError,
+	}
+}
+
 func (app *App) onAppStart(ctx Context) {
-	gsCtx := WithContext(ctx.Context(), ctx)
+	gsCtx := withShutdown(WithContext(ctx.Context(), ctx), app.shutdownCallbacks())
 	for _, bean := range app.container.Dependencies(true) {
 		x := bean.Value().Interface()
 
@@ -119,8 +177,32 @@ func (app *App) onAppStart(ctx Context) {
 	}
 }
 
+func (app *App) shutdownTimeout() time.Duration {
+	if raw, ok := app.container.properties.Lookup("spring.app.shutdown-timeout"); ok {
+		resolved, err := app.container.properties.Resolve(raw)
+		if err != nil {
+			if logger := app.container.getLogger(); logger != nil {
+				logger.Warn("invalid spring.app.shutdown-timeout, using default", slog.String("raw", raw), slog.Any("err", err))
+			}
+			return defaultShutdownTimeout
+		}
+		if resolved != "" {
+			d, err := time.ParseDuration(resolved)
+			if err == nil && d > 0 {
+				return d
+			}
+			if logger := app.container.getLogger(); logger != nil {
+				logger.Warn("invalid spring.app.shutdown-timeout, using default", slog.String("value", resolved), slog.Any("err", err))
+			}
+		}
+	}
+	return defaultShutdownTimeout
+}
+
 func (app *App) onAppStop(ctx Context) {
-	gsCtx := WithContext(context.Background(), ctx)
+	stopCtx, cancel := context.WithTimeout(context.Background(), app.shutdownTimeout())
+	defer cancel()
+	gsCtx := withShutdown(WithContext(stopCtx, ctx), app.shutdownCallbacks())
 	for _, bean := range app.container.Dependencies(false) {
 		x := bean.Value().Interface()
 
@@ -170,19 +252,26 @@ func (app *App) printBanner(p *conf.Properties) {
 
 // Shutdown close application.
 func (app *App) Shutdown(msg ...string) {
-	select {
-	case <-app.exitChan:
-		// app already closed
-	default:
+	app.shutdownWithError(nil, msg...)
+}
+
+func (app *App) shutdownWithError(err error, msg ...string) {
+	app.exitOnce.Do(func() {
+		if err != nil {
+			app.exitErr.Store(&err)
+		}
 		var logger = GetLogger()
-		logger.Info(fmt.Sprintf("program will exit %s", strings.Join(msg, ", ")))
+		if logger != nil {
+			logger.Info(fmt.Sprintf("program will exit %s", strings.Join(msg, ", ")))
+		}
 		close(app.exitChan)
-	}
+	})
 }
 
 // OnProperty binding a callback when the property key loaded.
 func (app *App) OnProperty(key string, fn interface{}) {
-	app.container.OnProperty(key, fn)
+	err := app.container.OnProperty(key, fn)
+	utils.Panic(err).When(err != nil)
 }
 
 // Property set property key/value
