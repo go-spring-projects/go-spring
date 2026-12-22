@@ -107,7 +107,7 @@ func (param *BindParam) BindTag(tag string, validate reflect.StructTag) error {
 	return nil
 }
 
-type Filter func(i interface{}, param BindParam) (bool, error)
+type Filter func(i any, param BindParam) (bool, error)
 
 // BindValue binds properties to a value.
 func BindValue(p *Properties, v reflect.Value, t reflect.Type, param BindParam, filter Filter) error {
@@ -311,6 +311,10 @@ func getSlice(p *Properties, et reflect.Type, param BindParam) (*Properties, err
 // bindMap binds properties to a map value.
 func bindMap(p *Properties, v reflect.Value, t reflect.Type, param BindParam, filter Filter) (err error) {
 
+	if t.Key().Kind() != reflect.String {
+		return fmt.Errorf("bind %s error: map key type %s must be string", param.Path, t.Key())
+	}
+
 	if param.Tag.HasDef && param.Tag.Def != "" {
 		err := errors.New("map can't have a non empty default value")
 		return fmt.Errorf("bind %s error: %w", param.Path, err)
@@ -338,7 +342,7 @@ func bindMap(p *Properties, v reflect.Value, t reflect.Type, param BindParam, fi
 		if err != nil {
 			return fmt.Errorf("bind %s error: %w", param.Path, err)
 		}
-		ret.SetMapIndex(reflect.ValueOf(key), e)
+		ret.SetMapIndex(reflect.ValueOf(key).Convert(t.Key()), e)
 	}
 
 	if err = Validate(param.Validate, ret.Interface()); nil != err {

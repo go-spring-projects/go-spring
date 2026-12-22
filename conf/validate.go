@@ -19,6 +19,7 @@ package conf
 import (
 	"fmt"
 	"reflect"
+	"sort"
 	"sync"
 
 	"github.com/expr-lang/expr"
@@ -34,7 +35,7 @@ var (
 
 // Validator is interface for validating a field.
 type Validator interface {
-	Field(tag string, i interface{}) error
+	Field(tag string, i any) error
 }
 
 // Register registers a Validator with tag name.
@@ -45,12 +46,13 @@ func Register(name string, v Validator) {
 }
 
 type matchedValidator struct {
-	tag string
-	v   Validator
+	name string
+	tag  string
+	v    Validator
 }
 
 // Validate validates a single variable.
-func Validate(tag reflect.StructTag, i interface{}) error {
+func Validate(tag reflect.StructTag, i any) error {
 	if len(tag) == 0 {
 		return nil
 	}
@@ -58,10 +60,16 @@ func Validate(tag reflect.StructTag, i interface{}) error {
 	var matched []matchedValidator
 	for name, v := range validators {
 		if s, ok := tag.Lookup(name); ok && s != "-" {
-			matched = append(matched, matchedValidator{tag: s, v: v})
+			matched = append(matched, matchedValidator{name: name, tag: s, v: v})
 		}
 	}
 	validatorsMu.RUnlock()
+
+	if len(matched) > 1 {
+		sort.Slice(matched, func(i, j int) bool {
+			return matched[i].name < matched[j].name
+		})
+	}
 
 	for _, m := range matched {
 		if err := m.v.Field(m.tag, i); err != nil {
@@ -72,7 +80,10 @@ func Validate(tag reflect.StructTag, i interface{}) error {
 }
 
 // ValidateStruct validates a single struct.
-func ValidateStruct(s interface{}) error {
+func ValidateStruct(s any) error {
+	if s == nil {
+		return nil
+	}
 	sValue := reflect.ValueOf(s)
 	if reflect.Ptr == sValue.Type().Kind() {
 		// ignore validate nil value
@@ -101,17 +112,44 @@ func validStruct(v reflect.Value) error {
 			return err
 		}
 
-		if reflect.Struct == fieldType.Type.Kind() {
-			if err := validStruct(fieldVal); nil != err {
-				return err
-			}
-		} else if reflect.Ptr == fieldType.Type.Kind() && reflect.Struct == fieldType.Type.Elem().Kind() && !fieldVal.IsNil() {
-			if err := validStruct(fieldVal.Elem()); nil != err {
-				return err
-			}
+		if err := validValue(fieldVal); err != nil {
+			return err
 		}
 	}
 
+	return nil
+}
+
+func isStructOrPtr(t reflect.Type) bool {
+	return t.Kind() == reflect.Struct || (t.Kind() == reflect.Ptr && t.Elem().Kind() == reflect.Struct)
+}
+
+func validValue(v reflect.Value) error {
+	switch v.Kind() {
+	case reflect.Struct:
+		return validStruct(v)
+	case reflect.Ptr:
+		if !v.IsNil() && v.Elem().Kind() == reflect.Struct {
+			return validStruct(v.Elem())
+		}
+	case reflect.Slice, reflect.Array:
+		if isStructOrPtr(v.Type().Elem()) {
+			for i := 0; i < v.Len(); i++ {
+				if err := validValue(v.Index(i)); err != nil {
+					return err
+				}
+			}
+		}
+	case reflect.Map:
+		if isStructOrPtr(v.Type().Elem()) {
+			iter := v.MapRange()
+			for iter.Next() {
+				if err := validValue(iter.Value()); err != nil {
+					return err
+				}
+			}
+		}
+	}
 	return nil
 }
 
@@ -132,12 +170,12 @@ func (d *exprValidator) compile(tag string) (*vm.Program, error) {
 }
 
 // Field validates a single variable.
-func (d *exprValidator) Field(tag string, i interface{}) error {
+func (d *exprValidator) Field(tag string, i any) error {
 	program, err := d.compile(tag)
 	if err != nil {
 		return fmt.Errorf("eval %q returns: %w", tag, err)
 	}
-	r, err := expr.Run(program, map[string]interface{}{"$": i})
+	r, err := expr.Run(program, map[string]any{"$": i})
 	if err != nil {
 		return fmt.Errorf("eval %q returns: %w", tag, err)
 	}

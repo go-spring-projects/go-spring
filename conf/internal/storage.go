@@ -34,7 +34,7 @@ const (
 
 type treeNode struct {
 	node nodeType
-	data interface{}
+	data any
 }
 
 // Copy returns a new copy of the *treeNode object.

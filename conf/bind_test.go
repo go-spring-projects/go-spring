@@ -268,7 +268,7 @@ func TestBind_InvalidValue(t *testing.T) {
 }
 
 func TestBind_BindParam(t *testing.T) {
-	p := assert.Must(Map(map[string]interface{}{
+	p := assert.Must(Map(map[string]any{
 		"i": 3,
 	}))
 	param := BindParam{
@@ -297,13 +297,13 @@ func TestBind_SingleValue(t *testing.T) {
 		assert.Nil(t, err)
 		assert.Equal(t, u, uint(3))
 
-		err = assert.Must(Map(map[string]interface{}{
+		err = assert.Must(Map(map[string]any{
 			"uint": 5,
 		})).Bind(&u, tag)
 		assert.Nil(t, err)
 		assert.Equal(t, u, uint(5))
 
-		err = assert.Must(Map(map[string]interface{}{
+		err = assert.Must(Map(map[string]any{
 			"uint": "abc",
 		})).Bind(&u, tag)
 		assert.Error(t, err, "bind uint error: strconv.ParseUint: parsing \"abc\": invalid syntax")
@@ -321,13 +321,13 @@ func TestBind_SingleValue(t *testing.T) {
 		assert.Nil(t, err)
 		assert.Equal(t, i, 3)
 
-		err = assert.Must(Map(map[string]interface{}{
+		err = assert.Must(Map(map[string]any{
 			"int": 5,
 		})).Bind(&i, tag)
 		assert.Nil(t, err)
 		assert.Equal(t, i, 5)
 
-		err = assert.Must(Map(map[string]interface{}{
+		err = assert.Must(Map(map[string]any{
 			"int": "abc",
 		})).Bind(&i, tag)
 		assert.Error(t, err, "bind int error: strconv.ParseInt: parsing \"abc\": invalid syntax")
@@ -345,13 +345,13 @@ func TestBind_SingleValue(t *testing.T) {
 		assert.Nil(t, err)
 		assert.Equal(t, f, float32(3))
 
-		err = assert.Must(Map(map[string]interface{}{
+		err = assert.Must(Map(map[string]any{
 			"float": 5,
 		})).Bind(&f, tag)
 		assert.Nil(t, err)
 		assert.Equal(t, f, float32(5))
 
-		err = assert.Must(Map(map[string]interface{}{
+		err = assert.Must(Map(map[string]any{
 			"float": "abc",
 		})).Bind(&f, tag)
 		assert.Error(t, err, "bind float32 error: strconv.ParseFloat: parsing \"abc\": invalid syntax")
@@ -369,13 +369,13 @@ func TestBind_SingleValue(t *testing.T) {
 		assert.Nil(t, err)
 		assert.Equal(t, b, false)
 
-		err = assert.Must(Map(map[string]interface{}{
+		err = assert.Must(Map(map[string]any{
 			"bool": true,
 		})).Bind(&b, tag)
 		assert.Nil(t, err)
 		assert.Equal(t, b, true)
 
-		err = assert.Must(Map(map[string]interface{}{
+		err = assert.Must(Map(map[string]any{
 			"bool": "abc",
 		})).Bind(&b, tag)
 		assert.Error(t, err, "bind bool error: strconv.ParseBool: parsing \"abc\": invalid syntax")
@@ -389,7 +389,7 @@ func TestBind_SingleValue(t *testing.T) {
 		assert.Nil(t, err)
 		assert.Equal(t, s, "abc")
 
-		err = assert.Must(Map(map[string]interface{}{
+		err = assert.Must(Map(map[string]any{
 			"string": "def",
 		})).Bind(&s, tag)
 		assert.Nil(t, err)
@@ -408,11 +408,11 @@ func TestBind_SingleValue(t *testing.T) {
 		assert.Error(t, err, "bind NestedStruct error: bind NestedStruct.CommonStruct error: bind NestedStruct.CommonStruct.Int error: property \"struct.int\": not exist")
 
 		tag = Tag("${struct:=}")
-		err = assert.Must(Map(map[string]interface{}{
-			"struct": map[string]interface{}{
+		err = assert.Must(Map(map[string]any{
+			"struct": map[string]any{
 				"int":  1,
 				"ints": []int{1, 2, 3},
-				"nested": map[string]interface{}{
+				"nested": map[string]any{
 					"int":           1,
 					"ints":          "1,2,3",
 					"dontWired":     "123456789",
@@ -428,23 +428,23 @@ func TestBind_SingleValue(t *testing.T) {
 		assert.Equal(t, s.Struct.dontWired, "")
 		assert.Equal(t, s.Struct.dontWiredTime, time.Time{})
 
-		m := map[string]interface{}{
-			"struct": map[string]interface{}{
+		m := map[string]any{
+			"struct": map[string]any{
 				"int":  1,
 				"ints": []int{1, 2, 3},
-				"nested": map[string]interface{}{
+				"nested": map[string]any{
 					"int":           1,
 					"ints":          "1,2,3",
 					"dontWired":     "123456789",
 					"dontWiredTime": "Mon May  6 23:31:43 EDT 2024",
 				},
-				"Struct": map[string]interface{}{
+				"Struct": map[string]any{
 					"int":  1,
 					"ints": "1,2,3",
 				},
 				"dontWired":     "987654321",
 				"dontWiredTime": "Mon May  6 23:31:43 EDT 2024",
-				"fight-expansions": []map[string]interface{}{
+				"fight-expansions": []map[string]any{
 					{"round": 1, "start-time": "09:00:00", "stop-time": "12:00:00", "min": 10, "max": 100},
 					{"round": 2, "start-time": "10:00:00", "stop-time": "13:00:00", "min": 20, "max": 200},
 					{"round": 3, "start-time": "11:00:00", "stop-time": "14:00:00", "min": 30, "max": 300},
@@ -530,7 +530,7 @@ func TestBind_SingleValue(t *testing.T) {
 		assert.Nil(t, err)
 		assert.Equal(t, s, expect)
 
-		err = assert.Must(Map(m["struct"].(map[string]interface{}))).Bind(&s)
+		err = assert.Must(Map(m["struct"].(map[string]any))).Bind(&s)
 		assert.Nil(t, err)
 		assert.Equal(t, s, expect)
 	})
@@ -550,31 +550,31 @@ func TestBind_SliceValue(t *testing.T) {
 		assert.Nil(t, err)
 		assert.Equal(t, u, []uint{1, 2, 3})
 
-		err = assert.Must(Map(map[string]interface{}{
+		err = assert.Must(Map(map[string]any{
 			"uints": "",
 		})).Bind(&u, tag)
 		assert.Nil(t, err)
 		assert.Equal(t, u, []uint{})
 
-		err = assert.Must(Map(map[string]interface{}{
+		err = assert.Must(Map(map[string]any{
 			"uints": 5,
 		})).Bind(&u, tag)
 		assert.Nil(t, err)
 		assert.Equal(t, u, []uint{5})
 
-		err = assert.Must(Map(map[string]interface{}{
+		err = assert.Must(Map(map[string]any{
 			"uints": []uint{5, 6, 7},
 		})).Bind(&u, tag)
 		assert.Nil(t, err)
 		assert.Equal(t, u, []uint{5, 6, 7})
 
-		err = assert.Must(Map(map[string]interface{}{
+		err = assert.Must(Map(map[string]any{
 			"uints": "5, 6, 7",
 		})).Bind(&u, tag)
 		assert.Nil(t, err)
 		assert.Equal(t, u, []uint{5, 6, 7})
 
-		err = assert.Must(Map(map[string]interface{}{
+		err = assert.Must(Map(map[string]any{
 			"uints": "abc",
 		})).Bind(&u, tag)
 		assert.Error(t, err, "bind \\[\\]uint error: bind \\[\\]uint\\[0\\] error: strconv.ParseUint: parsing \"abc\": invalid syntax")
@@ -592,31 +592,31 @@ func TestBind_SliceValue(t *testing.T) {
 		assert.Nil(t, err)
 		assert.Equal(t, i, []int{1, 2, 3})
 
-		err = assert.Must(Map(map[string]interface{}{
+		err = assert.Must(Map(map[string]any{
 			"ints": "",
 		})).Bind(&i, tag)
 		assert.Nil(t, err)
 		assert.Equal(t, i, []int{})
 
-		err = assert.Must(Map(map[string]interface{}{
+		err = assert.Must(Map(map[string]any{
 			"ints": 5,
 		})).Bind(&i, tag)
 		assert.Nil(t, err)
 		assert.Equal(t, i, []int{5})
 
-		err = assert.Must(Map(map[string]interface{}{
+		err = assert.Must(Map(map[string]any{
 			"ints": []int{5, 6, 7},
 		})).Bind(&i, tag)
 		assert.Nil(t, err)
 		assert.Equal(t, i, []int{5, 6, 7})
 
-		err = assert.Must(Map(map[string]interface{}{
+		err = assert.Must(Map(map[string]any{
 			"ints": "5, 6, 7",
 		})).Bind(&i, tag)
 		assert.Nil(t, err)
 		assert.Equal(t, i, []int{5, 6, 7})
 
-		err = assert.Must(Map(map[string]interface{}{
+		err = assert.Must(Map(map[string]any{
 			"ints": "abc",
 		})).Bind(&i, tag)
 		assert.Error(t, err, "bind \\[\\]int error: bind \\[\\]int\\[0\\] error: strconv.ParseInt: parsing \"abc\": invalid syntax")
@@ -634,31 +634,31 @@ func TestBind_SliceValue(t *testing.T) {
 		assert.Nil(t, err)
 		assert.Equal(t, f, []float32{1, 2, 3})
 
-		err = assert.Must(Map(map[string]interface{}{
+		err = assert.Must(Map(map[string]any{
 			"floats": "",
 		})).Bind(&f, tag)
 		assert.Nil(t, err)
 		assert.Equal(t, f, []float32{})
 
-		err = assert.Must(Map(map[string]interface{}{
+		err = assert.Must(Map(map[string]any{
 			"floats": 5,
 		})).Bind(&f, tag)
 		assert.Nil(t, err)
 		assert.Equal(t, f, []float32{5})
 
-		err = assert.Must(Map(map[string]interface{}{
+		err = assert.Must(Map(map[string]any{
 			"floats": []float32{5, 6, 7},
 		})).Bind(&f, tag)
 		assert.Nil(t, err)
 		assert.Equal(t, f, []float32{5, 6, 7})
 
-		err = assert.Must(Map(map[string]interface{}{
+		err = assert.Must(Map(map[string]any{
 			"floats": "5, 6, 7",
 		})).Bind(&f, tag)
 		assert.Nil(t, err)
 		assert.Equal(t, f, []float32{5, 6, 7})
 
-		err = assert.Must(Map(map[string]interface{}{
+		err = assert.Must(Map(map[string]any{
 			"floats": "abc",
 		})).Bind(&f, tag)
 		assert.Error(t, err, "bind \\[\\]float32 error: bind \\[\\]float32\\[0\\] error: strconv.ParseFloat: parsing \"abc\": invalid syntax")
@@ -676,31 +676,31 @@ func TestBind_SliceValue(t *testing.T) {
 		assert.Nil(t, err)
 		assert.Equal(t, b, []bool{false, true, false})
 
-		err = assert.Must(Map(map[string]interface{}{
+		err = assert.Must(Map(map[string]any{
 			"bools": "",
 		})).Bind(&b, tag)
 		assert.Nil(t, err)
 		assert.Equal(t, b, []bool{})
 
-		err = assert.Must(Map(map[string]interface{}{
+		err = assert.Must(Map(map[string]any{
 			"bools": true,
 		})).Bind(&b, tag)
 		assert.Nil(t, err)
 		assert.Equal(t, b, []bool{true})
 
-		err = assert.Must(Map(map[string]interface{}{
+		err = assert.Must(Map(map[string]any{
 			"bools": []bool{true, false, true},
 		})).Bind(&b, tag)
 		assert.Nil(t, err)
 		assert.Equal(t, b, []bool{true, false, true})
 
-		err = assert.Must(Map(map[string]interface{}{
+		err = assert.Must(Map(map[string]any{
 			"bools": "true, false, true",
 		})).Bind(&b, tag)
 		assert.Nil(t, err)
 		assert.Equal(t, b, []bool{true, false, true})
 
-		err = assert.Must(Map(map[string]interface{}{
+		err = assert.Must(Map(map[string]any{
 			"bools": "abc",
 		})).Bind(&b, tag)
 		assert.Error(t, err, "bind \\[\\]bool error: bind \\[\\]bool\\[0\\] error: strconv.ParseBool: parsing \"abc\": invalid syntax")
@@ -714,19 +714,19 @@ func TestBind_SliceValue(t *testing.T) {
 		assert.Nil(t, err)
 		assert.Equal(t, s, []string{"abc", "cde", "def"})
 
-		err = assert.Must(Map(map[string]interface{}{
+		err = assert.Must(Map(map[string]any{
 			"strings": "",
 		})).Bind(&s, tag)
 		assert.Nil(t, err)
 		assert.Equal(t, s, []string{})
 
-		err = assert.Must(Map(map[string]interface{}{
+		err = assert.Must(Map(map[string]any{
 			"strings": "def",
 		})).Bind(&s, tag)
 		assert.Nil(t, err)
 		assert.Equal(t, s, []string{"def"})
 
-		err = assert.Must(Map(map[string]interface{}{
+		err = assert.Must(Map(map[string]any{
 			"strings": []string{"def", "efg", "ghi"},
 		})).Bind(&s, tag)
 		assert.Nil(t, err)
@@ -749,8 +749,8 @@ func TestBind_SliceValue(t *testing.T) {
 		err = assert.Must(Map(nil)).Bind(&s, tag)
 		assert.Error(t, err, "bind \\[\\]conf.CommonStruct error: property \"structs\": not exist")
 
-		err = assert.Must(Map(map[string]interface{}{
-			"structs[0]": map[string]interface{}{
+		err = assert.Must(Map(map[string]any{
+			"structs[0]": map[string]any{
 				"int":  3,
 				"ints": "1,2,3",
 			},
@@ -774,13 +774,13 @@ func TestBind_SliceValue(t *testing.T) {
 			},
 		})
 
-		err = assert.Must(Map(map[string]interface{}{
-			"structs": []interface{}{
-				map[string]interface{}{
+		err = assert.Must(Map(map[string]any{
+			"structs": []any{
+				map[string]any{
 					"int":  3,
 					"ints": "1,2,3",
 				},
-				map[string]interface{}{
+				map[string]any{
 					"int":  3,
 					"ints": "1,2,3",
 				},
@@ -835,7 +835,7 @@ func TestBind_SliceValue(t *testing.T) {
 		}
 
 		var channel UserPwd
-		err := assert.Must(Map(map[string]interface{}{
+		err := assert.Must(Map(map[string]any{
 			"sdk.userpwd.extends[0].appid":  "app1",
 			"sdk.userpwd.extends[0].appurl": "//app1",
 			"sdk.userpwd.extends[0].appkey": "app1key",
@@ -860,7 +860,7 @@ func TestBind_MapValue(t *testing.T) {
 	t.Run("error#1", func(t *testing.T) {
 		var m map[string]uint
 		tag := Tag("${map}")
-		err := assert.Must(Map(map[string]interface{}{
+		err := assert.Must(Map(map[string]any{
 			"map": "abc",
 		})).Bind(&m, tag)
 		assert.Error(t, err, "bind map\\[string\\]uint error: property 'map' is value")
@@ -869,8 +869,8 @@ func TestBind_MapValue(t *testing.T) {
 	t.Run("error#2", func(t *testing.T) {
 		var m map[string]uint
 		tag := Tag("${map}")
-		err := assert.Must(Map(map[string]interface{}{
-			"map": map[string]interface{}{
+		err := assert.Must(Map(map[string]any{
+			"map": map[string]any{
 				"a": "1",
 				"b": "abc",
 			},
@@ -881,7 +881,7 @@ func TestBind_MapValue(t *testing.T) {
 	t.Run("error#3", func(t *testing.T) {
 		var m map[string]uint
 		tag := Tag("${map}")
-		err := assert.Must(Map(map[string]interface{}{
+		err := assert.Must(Map(map[string]any{
 			"map": []uint{1, 2, 3},
 		})).Bind(&m, tag)
 		assert.Error(t, err, "bind map\\[string\\]uint error: bind map\\[string\\]uint error: property \"map.0\": not exist")
@@ -890,7 +890,7 @@ func TestBind_MapValue(t *testing.T) {
 	t.Run("error#4", func(t *testing.T) {
 		var v int
 		tag := Tag("${none}")
-		err := assert.Must(Map(map[string]interface{}{
+		err := assert.Must(Map(map[string]any{
 			"none": []int{1, 2, 3},
 		})).Bind(&v, tag)
 		assert.Error(t, err, "bind int error: strconv.ParseInt: parsing \"\": invalid syntax")
@@ -909,7 +909,7 @@ func TestBind_MapValue(t *testing.T) {
 		assert.Equal(t, m, map[string]uint{})
 
 		tag = Tag("${map:=}")
-		err = assert.Must(Map(map[string]interface{}{
+		err = assert.Must(Map(map[string]any{
 			"map": map[string]uint{
 				"abc": 1,
 				"def": 2,
@@ -922,7 +922,7 @@ func TestBind_MapValue(t *testing.T) {
 		})
 
 		tag = Tag("${map}")
-		err = assert.Must(Map(map[string]interface{}{
+		err = assert.Must(Map(map[string]any{
 			"map": map[string]uint{
 				"abc": 1,
 				"def": 2,
@@ -948,7 +948,7 @@ func TestBind_MapValue(t *testing.T) {
 		assert.Equal(t, m, map[string]int{})
 
 		tag = Tag("${map:=}")
-		err = assert.Must(Map(map[string]interface{}{
+		err = assert.Must(Map(map[string]any{
 			"map": map[string]int{
 				"abc": 1,
 				"def": 2,
@@ -961,7 +961,7 @@ func TestBind_MapValue(t *testing.T) {
 		})
 
 		tag = Tag("${map}")
-		err = assert.Must(Map(map[string]interface{}{
+		err = assert.Must(Map(map[string]any{
 			"map": map[string]int{
 				"abc": 1,
 				"def": 2,
@@ -987,7 +987,7 @@ func TestBind_MapValue(t *testing.T) {
 		assert.Equal(t, m, map[string]float32{})
 
 		tag = Tag("${map:=}")
-		err = assert.Must(Map(map[string]interface{}{
+		err = assert.Must(Map(map[string]any{
 			"map": map[string]float32{
 				"abc": 1,
 				"def": 2,
@@ -1000,7 +1000,7 @@ func TestBind_MapValue(t *testing.T) {
 		})
 
 		tag = Tag("${map}")
-		err = assert.Must(Map(map[string]interface{}{
+		err = assert.Must(Map(map[string]any{
 			"map": map[string]float32{
 				"abc": 1,
 				"def": 2,
@@ -1026,7 +1026,7 @@ func TestBind_MapValue(t *testing.T) {
 		assert.Equal(t, m, map[string]string{})
 
 		tag = Tag("${map:=}")
-		err = assert.Must(Map(map[string]interface{}{
+		err = assert.Must(Map(map[string]any{
 			"map": map[string]float32{
 				"abc": 1,
 				"def": 2,
@@ -1039,7 +1039,7 @@ func TestBind_MapValue(t *testing.T) {
 		})
 
 		tag = Tag("${map}")
-		err = assert.Must(Map(map[string]interface{}{
+		err = assert.Must(Map(map[string]any{
 			"map": map[string]float32{
 				"abc": 1,
 				"def": 2,
@@ -1052,7 +1052,7 @@ func TestBind_MapValue(t *testing.T) {
 		})
 
 		tag = Tag("${map.abc}")
-		err = assert.Must(Map(map[string]interface{}{
+		err = assert.Must(Map(map[string]any{
 			"map": map[string]float32{
 				"abc.a":   1,
 				"abc.b":   2,
@@ -1084,9 +1084,9 @@ func TestBind_MapValue(t *testing.T) {
 		assert.Nil(t, err)
 		assert.Equal(t, m, map[string]CommonStruct{})
 
-		input := map[string]interface{}{
-			"map": map[string]interface{}{
-				"a": map[string]interface{}{
+		input := map[string]any{
+			"map": map[string]any{
+				"a": map[string]any{
 					"int":  3,
 					"ints": "1,2,3",
 				},
@@ -1133,15 +1133,15 @@ func TestBind_Validate(t *testing.T) {
 		err := assert.Must(Map(nil)).Bind(&v, tag)
 		assert.Error(t, err, "bind .* error: validate failed on \"\\$\\>\\=3\" for value 2")
 
-		err = assert.Must(Map(map[string]interface{}{
-			"s": map[string]interface{}{
+		err = assert.Must(Map(map[string]any{
+			"s": map[string]any{
 				"uint": 1,
 			},
 		})).Bind(&v, tag)
 		assert.Error(t, err, "bind .* error: validate failed on \"\\$\\>\\=3\" for value 1")
 
-		err = assert.Must(Map(map[string]interface{}{
-			"s": map[string]interface{}{
+		err = assert.Must(Map(map[string]any{
+			"s": map[string]any{
 				"uint": 3,
 			},
 		})).Bind(&v, tag)
@@ -1158,15 +1158,15 @@ func TestBind_Validate(t *testing.T) {
 		err := assert.Must(Map(nil)).Bind(&v, tag)
 		assert.Error(t, err, "bind .* error: validate failed on \"\\$\\>\\=3\" for value 2")
 
-		err = assert.Must(Map(map[string]interface{}{
-			"s": map[string]interface{}{
+		err = assert.Must(Map(map[string]any{
+			"s": map[string]any{
 				"int": 1,
 			},
 		})).Bind(&v, tag)
 		assert.Error(t, err, "bind .* error: validate failed on \"\\$\\>\\=3\" for value 1")
 
-		err = assert.Must(Map(map[string]interface{}{
-			"s": map[string]interface{}{
+		err = assert.Must(Map(map[string]any{
+			"s": map[string]any{
 				"int": 3,
 			},
 		})).Bind(&v, tag)
@@ -1183,15 +1183,15 @@ func TestBind_Validate(t *testing.T) {
 		err := assert.Must(Map(nil)).Bind(&v, tag)
 		assert.Error(t, err, "bind .* error: validate failed on \"\\$\\>\\=3\" for value 2")
 
-		err = assert.Must(Map(map[string]interface{}{
-			"s": map[string]interface{}{
+		err = assert.Must(Map(map[string]any{
+			"s": map[string]any{
 				"float": 1,
 			},
 		})).Bind(&v, tag)
 		assert.Error(t, err, "bind .* error: validate failed on \"\\$\\>\\=3\" for value 1")
 
-		err = assert.Must(Map(map[string]interface{}{
-			"s": map[string]interface{}{
+		err = assert.Must(Map(map[string]any{
+			"s": map[string]any{
 				"float": 3,
 			},
 		})).Bind(&v, tag)
@@ -1208,15 +1208,15 @@ func TestBind_Validate(t *testing.T) {
 		err := assert.Must(Map(nil)).Bind(&v, tag)
 		assert.Error(t, err, "bind .* error: validate failed on \\\"len\\(\\$\\)\\>\\=6\\\" for value 123")
 
-		err = assert.Must(Map(map[string]interface{}{
-			"s": map[string]interface{}{
+		err = assert.Must(Map(map[string]any{
+			"s": map[string]any{
 				"string": "abc",
 			},
 		})).Bind(&v, tag)
 		assert.Error(t, err, "bind .* error: validate failed on \\\"len\\(\\$\\)\\>\\=6\\\" for value abc")
 
-		err = assert.Must(Map(map[string]interface{}{
-			"s": map[string]interface{}{
+		err = assert.Must(Map(map[string]any{
+			"s": map[string]any{
 				"string": "123456",
 			},
 		})).Bind(&v, tag)
@@ -1258,7 +1258,7 @@ func TestBind_StructFilter(t *testing.T) {
 		}
 		err := param.BindTag("${}", "")
 		assert.Nil(t, err)
-		filter := func(i interface{}, param BindParam) (bool, error) {
+		filter := func(i any, param BindParam) (bool, error) {
 			return false, errors.New("this is an error")
 		}
 		err = BindValue(p, v, v.Type(), param, filter)
@@ -1276,7 +1276,7 @@ func TestBind_StructFilter(t *testing.T) {
 		}
 		err := param.BindTag("${}", "")
 		assert.Nil(t, err)
-		filter := func(i interface{}, param BindParam) (bool, error) {
+		filter := func(i any, param BindParam) (bool, error) {
 			reflect.ValueOf(i).Elem().SetUint(3)
 			return true, nil
 		}
@@ -1296,7 +1296,7 @@ func TestBind_StructFilter(t *testing.T) {
 		}
 		err := param.BindTag("${}", "")
 		assert.Nil(t, err)
-		filter := func(i interface{}, param BindParam) (bool, error) {
+		filter := func(i any, param BindParam) (bool, error) {
 			return false, nil
 		}
 		err = BindValue(p, v, v.Type(), param, filter)
@@ -1312,7 +1312,7 @@ func TestBind_Splitter(t *testing.T) {
 		RegisterSplitter(name, nil)
 		defer RemoveSplitter(name)
 		var s []int
-		err := assert.Must(Map(map[string]interface{}{
+		err := assert.Must(Map(map[string]any{
 			"s": "1;2;3",
 		})).Bind(&s, Tag("${s}||splitter"))
 		assert.Error(t, err, "bind \\[\\]int error: error splitter 'splitter'")
@@ -1325,7 +1325,7 @@ func TestBind_Splitter(t *testing.T) {
 		})
 		defer RemoveSplitter(name)
 		var s []int
-		err := assert.Must(Map(map[string]interface{}{
+		err := assert.Must(Map(map[string]any{
 			"s": "1;2;3",
 		})).Bind(&s, Tag("${s}||splitter"))
 		assert.Error(t, err, "bind \\[\\]int error: split error: this is an error")
@@ -1338,7 +1338,7 @@ func TestBind_Splitter(t *testing.T) {
 		})
 		defer RemoveSplitter(name)
 		var s []int
-		err := assert.Must(Map(map[string]interface{}{
+		err := assert.Must(Map(map[string]any{
 			"s": "1;2;3",
 		})).Bind(&s, Tag("${s}||splitter"))
 		assert.Nil(t, err)
@@ -1352,7 +1352,7 @@ func TestBind_Converter(t *testing.T) {
 		var s struct {
 			Point Point `value:"${point}"`
 		}
-		err := assert.Must(Map(map[string]interface{}{
+		err := assert.Must(Map(map[string]any{
 			"point": "[1,2]",
 		})).Bind(&s)
 		assert.Error(t, err, "bind .* error: illegal format")
@@ -1362,7 +1362,7 @@ func TestBind_Converter(t *testing.T) {
 		var s struct {
 			Point Point `value:"${point}"`
 		}
-		err := assert.Must(Map(map[string]interface{}{
+		err := assert.Must(Map(map[string]any{
 			"point": "(1,2)",
 		})).Bind(&s)
 		assert.Nil(t, err)
@@ -1375,7 +1375,7 @@ func TestBind_ReflectValue(t *testing.T) {
 	assert.Panic(t, func() {
 		var i int
 		v := reflect.ValueOf(i)
-		_ = assert.Must(Map(map[string]interface{}{
+		_ = assert.Must(Map(map[string]any{
 			"int": 1,
 		})).Bind(v, Key("int"))
 	}, "reflect: reflect.Value.SetInt using unaddressable value")
@@ -1383,7 +1383,7 @@ func TestBind_ReflectValue(t *testing.T) {
 	t.Run("error", func(t *testing.T) {
 		var i int
 		v := reflect.ValueOf(&i)
-		err := assert.Must(Map(map[string]interface{}{
+		err := assert.Must(Map(map[string]any{
 			"int": 1,
 		})).Bind(v, Key("int"))
 		assert.Error(t, err, "bind \\*int error: target should be value type")
@@ -1392,7 +1392,7 @@ func TestBind_ReflectValue(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
 		var i int
 		v := reflect.ValueOf(&i).Elem()
-		err := assert.Must(Map(map[string]interface{}{
+		err := assert.Must(Map(map[string]any{
 			"int": 1,
 		})).Bind(v, Key("int"))
 		assert.Nil(t, err)
@@ -1403,26 +1403,26 @@ func TestBind_ReflectValue(t *testing.T) {
 func TestBind_OverflowAndCircularReference(t *testing.T) {
 	t.Run("numeric overflow returns error", func(t *testing.T) {
 		var u8 uint8
-		err := assert.Must(Map(map[string]interface{}{"v": "300"})).Bind(&u8, Key("v"))
+		err := assert.Must(Map(map[string]any{"v": "300"})).Bind(&u8, Key("v"))
 		assert.Error(t, err, "value out of range")
 
 		var i8 int8
-		err = assert.Must(Map(map[string]interface{}{"v": "200"})).Bind(&i8, Key("v"))
+		err = assert.Must(Map(map[string]any{"v": "200"})).Bind(&i8, Key("v"))
 		assert.Error(t, err, "value out of range")
 
 		var f32 float32
-		err = assert.Must(Map(map[string]interface{}{"v": "1e100"})).Bind(&f32, Key("v"))
+		err = assert.Must(Map(map[string]any{"v": "1e100"})).Bind(&f32, Key("v"))
 		assert.Error(t, err, "value out of range")
 
 		// valid boundary values still succeed
-		assert.Nil(t, assert.Must(Map(map[string]interface{}{"v": "255"})).Bind(&u8, Key("v")))
+		assert.Nil(t, assert.Must(Map(map[string]any{"v": "255"})).Bind(&u8, Key("v")))
 		assert.Equal(t, u8, uint8(255))
-		assert.Nil(t, assert.Must(Map(map[string]interface{}{"v": "-128"})).Bind(&i8, Key("v")))
+		assert.Nil(t, assert.Must(Map(map[string]any{"v": "-128"})).Bind(&i8, Key("v")))
 		assert.Equal(t, i8, int8(-128))
 	})
 
 	t.Run("circular property reference returns error", func(t *testing.T) {
-		p := assert.Must(Map(map[string]interface{}{
+		p := assert.Must(Map(map[string]any{
 			"a": "${b}",
 			"b": "${a}",
 		}))
@@ -1430,7 +1430,7 @@ func TestBind_OverflowAndCircularReference(t *testing.T) {
 		err := p.Bind(&s, Key("a"))
 		assert.Error(t, err, "circular property reference: a -> b -> a")
 
-		p2 := assert.Must(Map(map[string]interface{}{
+		p2 := assert.Must(Map(map[string]any{
 			"self": "${self}",
 		}))
 		_, err = p2.Resolve("${self}")
@@ -1438,7 +1438,7 @@ func TestBind_OverflowAndCircularReference(t *testing.T) {
 	})
 
 	t.Run("explicit empty string overrides default", func(t *testing.T) {
-		p := assert.Must(Map(map[string]interface{}{
+		p := assert.Must(Map(map[string]any{
 			"explicit_empty": "",
 		}))
 		var cfg struct {
@@ -1461,5 +1461,19 @@ func TestBind_OverflowAndCircularReference(t *testing.T) {
 		assert.Equal(t, ycfg.Port, 8080)
 		assert.Equal(t, ycfg.Bare, 9090)
 		assert.Equal(t, ycfg.Name, "")
+	})
+
+	t.Run("bindMap rejects non-string map keys and supports string alias keys", func(t *testing.T) {
+		p := assert.Must(Map(map[string]any{
+			"m.1": "a",
+		}))
+		var bad map[int]string
+		err := p.Bind(&bad, Key("m"))
+		assert.Error(t, err, "map key type int must be string")
+
+		type keyAlias string
+		var good map[keyAlias]string
+		assert.Nil(t, p.Bind(&good, Key("m")))
+		assert.Equal(t, good[keyAlias("1")], "a")
 	})
 }

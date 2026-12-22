@@ -36,7 +36,7 @@ func (d *emptyValidator) reset() {
 	d.count = 0
 }
 
-func (d *emptyValidator) Field(tag string, i interface{}) error {
+func (d *emptyValidator) Field(tag string, i any) error {
 	d.count++
 	return nil
 }
@@ -81,17 +81,29 @@ func TestValidateStruct(t *testing.T) {
 	err = ValidateStruct(tf3)
 	assert.Error(t, err, "validate failed on \"\\$>100\" for value 0")
 
-	// pointer to struct & nil pointer & non-struct & nested pointer struct
+	// pointer to struct & nil interface & nil pointer & non-struct & nested pointer/slice/map structs
+	assert.Nil(t, ValidateStruct(nil))
 	var nilForm *testForm
 	assert.Nil(t, ValidateStruct(nilForm))
 	assert.Nil(t, ValidateStruct(&tf1))
 	assert.Error(t, ValidateStruct(123), "int: is not a struct")
 
-	type nestedPtrForm struct {
+	type nestedContainerForm struct {
 		Inner *testForm
+		List  []*testForm
+		Items map[string]testForm
 	}
-	assert.Nil(t, ValidateStruct(&nestedPtrForm{Inner: &tf1}))
-	assert.Error(t, ValidateStruct(&nestedPtrForm{Inner: &tf2}), "validate failed on \"\\$>=18\" for value 17")
+	assert.Nil(t, ValidateStruct(&nestedContainerForm{
+		Inner: &tf1,
+		List:  []*testForm{&tf1, nil},
+		Items: map[string]testForm{"ok": tf1},
+	}))
+	assert.Error(t, ValidateStruct(&nestedContainerForm{Inner: &tf2}), "validate failed on \"\\$>=18\" for value 17")
+	assert.Error(t, ValidateStruct(&nestedContainerForm{List: []*testForm{&tf2}}), "validate failed on \"\\$>=18\" for value 17")
+	assert.Error(t, ValidateStruct(&nestedContainerForm{Items: map[string]testForm{"bad": tf2}}), "validate failed on \"\\$>=18\" for value 17")
+
+	// deterministic multi-validator execution
+	assert.Nil(t, Validate(`expr:"$>=10" empty:""`, 10))
 
 	// non-bool expr error
 	err = Validate("expr:\"$+1\"", 1)

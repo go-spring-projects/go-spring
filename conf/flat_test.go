@@ -23,22 +23,22 @@ import (
 )
 
 func TestFlatten(t *testing.T) {
-	m := Flatten(map[string]interface{}{
+	m := Flatten(map[string]any{
 		"int": 123,
 		"str": "abc",
-		"arr": []interface{}{
+		"arr": []any{
 			"abc",
 			"def",
-			map[string]interface{}{
+			map[string]any{
 				"a": "123",
 				"b": "456",
 			},
-			([]interface{})(nil),
+			([]any)(nil),
 			(map[string]string)(nil),
-			[]interface{}{},
+			[]any{},
 			map[string]string{},
 		},
-		"map": map[string]interface{}{
+		"map": map[string]any{
 			"a": "123",
 			"b": "456",
 			"arr": []string{
@@ -47,12 +47,12 @@ func TestFlatten(t *testing.T) {
 			},
 			"nil_arr":   nil,
 			"nil_map":   nil,
-			"empty_arr": []interface{}{},
+			"empty_arr": []any{},
 			"empty_map": map[string]string{},
 		},
 		"nil_arr":   nil,
 		"nil_map":   nil,
-		"empty_arr": []interface{}{},
+		"empty_arr": []any{},
 		"empty_map": map[string]string{},
 	})
 	expect := map[string]string{

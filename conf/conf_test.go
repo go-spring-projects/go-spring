@@ -77,7 +77,7 @@ func TestBytes(t *testing.T) {
 }
 
 func TestProperties(t *testing.T) {
-	p := assert.Must(Map(map[string]interface{}{
+	p := assert.Must(Map(map[string]any{
 		"int":   1,
 		"ints":  "1,2,3",
 		"uint":  "1",
@@ -118,16 +118,16 @@ func TestProperties(t *testing.T) {
 }
 
 func TestProperties_Merge(t *testing.T) {
-	p := assert.Must(Map(map[string]interface{}{
+	p := assert.Must(Map(map[string]any{
 		"a": []int{1, 2, 3},
 	}))
-	err := p.Merge(map[string]interface{}{
+	err := p.Merge(map[string]any{
 		"b": map[string]string{
 			"c": "123",
 		},
 	})
 	assert.Nil(t, err)
-	err = p.Merge(map[string]interface{}{
+	err = p.Merge(map[string]any{
 		"a": map[string]string{
 			"c": "123",
 		},
@@ -183,8 +183,8 @@ func TestProperties_Merge(t *testing.T) {
 //		assert.Nil(t, err)
 //		err = p.Set("Time", "2020-02-04 20:02:04 >> 2006-01-02 15:04:05")
 //		assert.Nil(t, err)
-//		err = p.Set("MapStringInterface", []interface{}{
-//			map[interface{}]interface{}{
+//		err = p.Set("MapStringInterface", []any{
+//			map[any]any{
 //				"1": 2,
 //			},
 //		})
@@ -267,13 +267,13 @@ func TestProperties_Merge(t *testing.T) {
 //	})
 //
 //	t.Run("slice slice", func(t *testing.T) {
-//		p := conf.Map(map[string]interface{}{
-//			"a": []interface{}{
-//				[]interface{}{1, 2},
-//				[]interface{}{3, 4},
-//				map[string]interface{}{
+//		p := conf.Map(map[string]any{
+//			"a": []any{
+//				[]any{1, 2},
+//				[]any{3, 4},
+//				map[string]any{
 //					"b": "c",
-//					"d": []interface{}{5, 6},
+//					"d": []any{5, 6},
 //				},
 //			},
 //		})
@@ -372,7 +372,7 @@ func TestResolve(t *testing.T) {
 }
 
 //func TestProperties_Has(t *testing.T) {
-//	p := conf.Map(map[string]interface{}{
+//	p := conf.Map(map[string]any{
 //		"a.b.c": "3",
 //		"a.b.d": []string{"7", "8"},
 //	})

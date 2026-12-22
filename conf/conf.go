@@ -40,8 +40,8 @@ import (
 // Splitter splits string into []string by some characters.
 type Splitter func(string) ([]string, error)
 
-// Reader parses []byte into nested map[string]interface{}.
-type Reader func(b []byte) (map[string]interface{}, error)
+// Reader parses []byte into nested map[string]any.
+type Reader func(b []byte) (map[string]any, error)
 
 var (
 	registryMu sync.RWMutex
@@ -161,7 +161,7 @@ func New() *Properties {
 }
 
 // Map creates *Properties from map.
-func Map(m map[string]interface{}) (*Properties, error) {
+func Map(m map[string]any) (*Properties, error) {
 	p := New()
 	return p, p.Merge(m)
 }
@@ -225,7 +225,7 @@ func (p *Properties) Bytes(b []byte, ext string) error {
 }
 
 // Merge flattens the map and sets all keys and values.
-func (p *Properties) Merge(m map[string]interface{}) error {
+func (p *Properties) Merge(m map[string]any) error {
 	s := Flatten(m)
 	return p.merge(s)
 }
@@ -295,7 +295,7 @@ func (p *Properties) Get(key string, opts ...GetOption) string {
 // means when you set a slice or a map, an existing path will remain
 // when it doesn't exist in the slice or map even they share a same
 // prefix path.
-func (p *Properties) Set(key string, val interface{}) error {
+func (p *Properties) Set(key string, val any) error {
 	if key == "" {
 		return nil
 	}
@@ -356,7 +356,7 @@ func Param(param BindParam) BindArg {
 // value:"${a:=b|splitter}", 'a' is the key, 'b' is the default value,
 // 'splitter' is the Splitter's name when you want split string value
 // into []string value.
-func (p *Properties) Bind(i interface{}, args ...BindArg) error {
+func (p *Properties) Bind(i any, args ...BindArg) error {
 
 	var v reflect.Value
 	{

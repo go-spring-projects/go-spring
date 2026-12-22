@@ -44,7 +44,7 @@ func TestRead(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		assert.Equal(t, r, map[string]interface{}{
+		assert.Equal(t, r, map[string]any{
 			"bool":    false,
 			"int":     int64(3),
 			"float":   3.0,
@@ -66,8 +66,8 @@ func TestRead(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		assert.Equal(t, r, map[string]interface{}{
-			"map": map[string]interface{}{
+		assert.Equal(t, r, map[string]any{
+			"map": map[string]any{
 				"bool":   false,
 				"float":  3.0,
 				"int":    int64(3),
@@ -93,15 +93,15 @@ func TestRead(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		assert.Equal(t, r, map[string]interface{}{
-			"array": []interface{}{
-				map[string]interface{}{
+		assert.Equal(t, r, map[string]any{
+			"array": []any{
+				map[string]any{
 					"bool":   false,
 					"int":    int64(3),
 					"float":  3.0,
 					"string": "hello",
 				},
-				map[string]interface{}{
+				map[string]any{
 					"bool":   true,
 					"int":    int64(20),
 					"float":  0.2,
@@ -128,15 +128,15 @@ func TestRead(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		assert.Equal(t, r, map[string]interface{}{
-			"map": map[string]interface{}{
-				"k1": map[string]interface{}{
+		assert.Equal(t, r, map[string]any{
+			"map": map[string]any{
+				"k1": map[string]any{
 					"bool":   false,
 					"int":    int64(3),
 					"float":  3.0,
 					"string": "hello",
 				},
-				"k2": map[string]interface{}{
+				"k2": map[string]any{
 					"bool":   true,
 					"int":    int64(20),
 					"float":  0.2,

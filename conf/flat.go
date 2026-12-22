@@ -25,7 +25,7 @@ import (
 )
 
 // Flatten can expand the nested array, slice and map.
-func Flatten(m map[string]interface{}) map[string]string {
+func Flatten(m map[string]any) map[string]string {
 	result := make(map[string]string)
 	for key, val := range m {
 		flatten(key, val, result)
@@ -34,7 +34,7 @@ func Flatten(m map[string]interface{}) map[string]string {
 }
 
 // flatten can expand the nested array, slice and map.
-func flatten(key string, val interface{}, result map[string]string) {
+func flatten(key string, val any, result map[string]string) {
 	switch v := reflect.ValueOf(val); v.Kind() {
 	case reflect.Map:
 		if v.Len() == 0 {

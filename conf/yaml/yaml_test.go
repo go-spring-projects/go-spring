@@ -47,7 +47,7 @@ func TestRead(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		assert.Equal(t, r, map[string]interface{}{
+		assert.Equal(t, r, map[string]any{
 			"bool":    false,
 			"int":     3,
 			"float":   3.0,
@@ -71,8 +71,8 @@ func TestRead(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		assert.Equal(t, r, map[string]interface{}{
-			"map": map[string]interface{}{
+		assert.Equal(t, r, map[string]any{
+			"map": map[string]any{
 				"bool":   false,
 				"float":  3.0,
 				"int":    3,
@@ -100,15 +100,15 @@ func TestRead(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		assert.Equal(t, r, map[string]interface{}{
-			"array": []interface{}{
-				map[string]interface{}{
+		assert.Equal(t, r, map[string]any{
+			"array": []any{
+				map[string]any{
 					"bool":   false,
 					"int":    3,
 					"float":  3.0,
 					"string": "hello",
 				},
-				map[string]interface{}{
+				map[string]any{
 					"bool":   true,
 					"int":    20,
 					"float":  0.2,
@@ -137,15 +137,15 @@ func TestRead(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		assert.Equal(t, r, map[string]interface{}{
-			"map": map[string]interface{}{
-				"k1": map[string]interface{}{
+		assert.Equal(t, r, map[string]any{
+			"map": map[string]any{
+				"k1": map[string]any{
 					"bool":   false,
 					"int":    3,
 					"float":  3.0,
 					"string": "hello",
 				},
-				"k2": map[string]interface{}{
+				"k2": map[string]any{
 					"bool":   true,
 					"int":    20,
 					"float":  0.2,
@@ -165,16 +165,16 @@ func TestRead(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		assert.Equal(t, r, map[string]interface{}{
-			"array": []interface{}{},
-			"map":   map[string]interface{}{},
+		assert.Equal(t, r, map[string]any{
+			"array": []any{},
+			"map":   map[string]any{},
 		})
 	})
 
 	t.Run("empty document and alias", func(t *testing.T) {
 		r, err := Read([]byte(""))
 		assert.Nil(t, err)
-		assert.Equal(t, r, map[string]interface{}{})
+		assert.Equal(t, r, map[string]any{})
 
 		str := `
 base: &base
@@ -184,12 +184,12 @@ db: *base
 `
 		r, err = Read([]byte(str))
 		assert.Nil(t, err)
-		assert.Equal(t, r, map[string]interface{}{
-			"base": map[string]interface{}{
+		assert.Equal(t, r, map[string]any{
+			"base": map[string]any{
 				"host": "localhost",
 				"port": 3306,
 			},
-			"db": map[string]interface{}{
+			"db": map[string]any{
 				"host": "localhost",
 				"port": 3306,
 			},
@@ -204,7 +204,7 @@ db: *base
 		for _, doc := range []string{"---", "null", "~", "---\nnull\n"} {
 			r, err := Read([]byte(doc))
 			assert.Nil(t, err)
-			assert.Equal(t, r, map[string]interface{}{})
+			assert.Equal(t, r, map[string]any{})
 		}
 
 		// merge key << and alias map key and null vs empty string
@@ -225,7 +225,7 @@ svc:
 `
 		r, err := Read([]byte(str))
 		assert.Nil(t, err)
-		svc := r["svc"].(map[string]interface{})
+		svc := r["svc"].(map[string]any)
 		assert.Equal(t, svc["host"], "localhost")
 		assert.Equal(t, svc["port"], 5432)
 		assert.Equal(t, svc["timeout"], "5s")
@@ -247,10 +247,10 @@ svc:
 		// repeated non-circular alias hits visited memoization
 		r, err = Read([]byte("base: &base\n  t: 2020-01-01\nlist:\n  - *base\n  - *base\n"))
 		assert.Nil(t, err)
-		list := r["list"].([]interface{})
+		list := r["list"].([]any)
 		assert.Equal(t, len(list), 2)
-		assert.Equal(t, list[0].(map[string]interface{})["t"], "2020-01-01")
-		assert.Equal(t, list[1].(map[string]interface{})["t"], "2020-01-01")
+		assert.Equal(t, list[0].(map[string]any)["t"], "2020-01-01")
+		assert.Equal(t, list[1].(map[string]any)["t"], "2020-01-01")
 
 		// excessive nesting depth returns depth exceeded error
 		var deep strings.Builder
@@ -266,14 +266,14 @@ svc:
 		// nested map with non-string keys prunes nil entries
 		r, err = Read([]byte("m:\n  1: one\n  2: null\n  3:\n    4: four\n    5: null\n"))
 		assert.Nil(t, err)
-		// yaml.v3 decodes non-string mapping keys as map[interface{}]interface{} or map[string]interface{}
+		// yaml.v3 decodes non-string mapping keys as map[any]any or map[string]any
 		assert.NotNil(t, r["m"])
-		// Also test pruneValue directly for map[interface{}]interface{}
-		rawMap := map[interface{}]interface{}{1: "one", 2: nil, 3: map[interface{}]interface{}{"x": nil, "y": "ok"}}
+		// Also test pruneValue directly for map[any]any
+		rawMap := map[any]any{1: "one", 2: nil, 3: map[any]any{"x": nil, "y": "ok"}}
 		pruneValue(rawMap)
 		assert.Equal(t, len(rawMap), 2)
 		assert.Equal(t, rawMap[1], "one")
-		nested := rawMap[3].(map[interface{}]interface{})
+		nested := rawMap[3].(map[any]any)
 		assert.Equal(t, len(nested), 1)
 		assert.Equal(t, nested["y"], "ok")
 	})

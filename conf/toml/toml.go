@@ -21,8 +21,8 @@ import (
 )
 
 // Read parses []byte in the toml format into map.
-func Read(b []byte) (map[string]interface{}, error) {
-	m := make(map[string]interface{})
+func Read(b []byte) (map[string]any, error) {
+	m := make(map[string]any)
 	if err := toml.Unmarshal(b, &m); err != nil {
 		return nil, err
 	}

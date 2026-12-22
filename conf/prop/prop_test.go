@@ -36,7 +36,7 @@ func TestRead(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		assert.Equal(t, r, map[string]interface{}{
+		assert.Equal(t, r, map[string]any{
 			"bool":   "false",
 			"int":    "3",
 			"float":  "3.0",
@@ -56,7 +56,7 @@ func TestRead(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		assert.Equal(t, r, map[string]interface{}{
+		assert.Equal(t, r, map[string]any{
 			"map.bool":   "false",
 			"map.int":    "3",
 			"map.float":  "3.0",
@@ -78,7 +78,7 @@ func TestRead(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		assert.Equal(t, r, map[string]interface{}{
+		assert.Equal(t, r, map[string]any{
 			"array[0].bool":   "false",
 			"array[0].int":    "3",
 			"array[0].float":  "3.0",
@@ -105,7 +105,7 @@ func TestRead(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		assert.Equal(t, r, map[string]interface{}{
+		assert.Equal(t, r, map[string]any{
 			"map.k1.bool":   "false",
 			"map.k1.int":    "3",
 			"map.k1.float":  "3.0",
@@ -115,5 +115,10 @@ func TestRead(t *testing.T) {
 			"map.k2.float":  "0.2",
 			"map.k2.string": "hello",
 		})
+	})
+
+	t.Run("invalid unicode escape returns error", func(t *testing.T) {
+		_, err := Read([]byte(`a=\uZZZZ`))
+		assert.NotNil(t, err)
 	})
 }
