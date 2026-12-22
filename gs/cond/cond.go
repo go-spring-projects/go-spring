@@ -24,11 +24,27 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/expr-lang/expr"
+	"github.com/expr-lang/expr/vm"
 	"go-spring.dev/spring/conf"
 	"go-spring.dev/spring/internal/utils"
 )
+
+var exprCache sync.Map // map[string]*vm.Program
+
+func compileExpr(code string) (*vm.Program, error) {
+	if cached, ok := exprCache.Load(code); ok {
+		return cached.(*vm.Program), nil
+	}
+	program, err := expr.Compile(code)
+	if err != nil {
+		return nil, err
+	}
+	actual, _ := exprCache.LoadOrStore(code, program)
+	return actual.(*vm.Program), nil
+}
 
 // UnimplementedMethod throws this error when calling an unimplemented method.
 var UnimplementedMethod = errors.New("unimplemented method")
@@ -87,6 +103,25 @@ type onProperty struct {
 	matchIfMissing bool
 }
 
+func parseExprValue(val string) interface{} {
+	if strings.EqualFold(val, "true") {
+		return true
+	}
+	if strings.EqualFold(val, "false") {
+		return false
+	}
+	if i, err := strconv.ParseInt(val, 10, 64); err == nil {
+		return i
+	}
+	if u, err := strconv.ParseUint(val, 10, 64); err == nil {
+		return u
+	}
+	if f, err := strconv.ParseFloat(val, 64); err == nil {
+		return f
+	}
+	return val
+}
+
 func (c *onProperty) Matches(ctx Context) (bool, error) {
 
 	if !ctx.Has(c.name) {
@@ -102,22 +137,11 @@ func (c *onProperty) Matches(ctx Context) (bool, error) {
 		return val == c.havingValue, nil
 	}
 
-	getValue := func(val string) interface{} {
-		if b, err := strconv.ParseBool(val); err == nil {
-			return b
-		}
-		if i, err := strconv.ParseInt(val, 10, 64); err == nil {
-			return i
-		}
-		if u, err := strconv.ParseUint(val, 10, 64); err == nil {
-			return u
-		}
-		if f, err := strconv.ParseFloat(val, 64); err == nil {
-			return f
-		}
-		return val
+	program, err := compileExpr(c.havingValue[3:])
+	if err != nil {
+		return false, err
 	}
-	r, err := expr.Eval(c.havingValue[3:], map[string]interface{}{"$": getValue(val)})
+	r, err := expr.Run(program, map[string]interface{}{"$": parseExprValue(val)})
 	if nil != err {
 		return false, err
 	}
@@ -169,12 +193,108 @@ func (c *onSingleBean) Matches(ctx Context) (bool, error) {
 }
 
 // onExpression is a Condition that returns true when an expression returns true.
+// Available helper functions inside the expression:
+//   - has(key string) bool
+//   - prop(key string, def ...string) string
+//   - val(key string, def ...string) any (auto-parsed bool/int/uint/float/string)
+//   - hasBean(selector string) bool
 type onExpression struct {
 	expression string
 }
 
 func (c *onExpression) Matches(ctx Context) (bool, error) {
-	return false, UnimplementedMethod
+	expression := strings.TrimSpace(c.expression)
+	if expression == "" {
+		return false, errors.New("empty expression")
+	}
+
+	var findErr error
+	env := map[string]interface{}{
+		"has": func(key string) bool {
+			return ctx.Has(key)
+		},
+		"prop": func(key string, def ...string) string {
+			if !ctx.Has(key) {
+				if len(def) > 0 {
+					return def[0]
+				}
+				return ""
+			}
+			return ctx.Prop(key)
+		},
+		"val": func(key string, def ...string) interface{} {
+			var raw string
+			if !ctx.Has(key) {
+				if len(def) > 0 {
+					raw = def[0]
+				}
+			} else {
+				raw = ctx.Prop(key)
+			}
+			return parseExprValue(raw)
+		},
+		"hasBean": func(selector string) bool {
+			beans, err := ctx.Find(selector)
+			if err != nil {
+				findErr = err
+				return false
+			}
+			return len(beans) > 0
+		},
+	}
+
+	program, err := compileExpr(expression)
+	if err != nil {
+		return false, err
+	}
+	r, err := expr.Run(program, env)
+	if findErr != nil {
+		return false, findErr
+	}
+	if err != nil {
+		return false, err
+	}
+
+	b, ok := r.(bool)
+	if !ok {
+		return false, fmt.Errorf("eval %q doesn't return bool", expression)
+	}
+	return b, nil
+}
+
+// onProfile is a Condition that returns true when any active profile in
+// "spring.config.profiles" (comma-separated string or YAML/TOML array) matches profile.
+type onProfile struct {
+	profile string
+}
+
+func (c *onProfile) Matches(ctx Context) (bool, error) {
+	target := strings.TrimSpace(c.profile)
+	if target == "" {
+		return false, nil
+	}
+	if !ctx.Has("spring.config.profiles") {
+		return false, nil
+	}
+	val := ctx.Prop("spring.config.profiles")
+	if val != "" {
+		for _, p := range strings.Split(val, ",") {
+			if p = strings.TrimSpace(p); p != "" && p == target {
+				return true, nil
+			}
+		}
+		return false, nil
+	}
+	for i := 0; ; i++ {
+		k := fmt.Sprintf("spring.config.profiles[%d]", i)
+		if !ctx.Has(k) {
+			break
+		}
+		if p := strings.TrimSpace(ctx.Prop(k)); p != "" && p == target {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // Operator defines operation between conditions, including Or、And、None.
@@ -431,5 +551,5 @@ func OnProfile(profile string) *conditional {
 
 // OnProfile adds a Condition that returns true when property value equals to profile.
 func (c *conditional) OnProfile(profile string) *conditional {
-	return c.OnProperty("spring.config.profiles", HavingValue(profile))
+	return c.On(&onProfile{profile: profile})
 }
