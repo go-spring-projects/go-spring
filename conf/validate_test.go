@@ -42,6 +42,7 @@ func (d *emptyValidator) Field(tag string, i any) error {
 }
 
 func TestValidateField(t *testing.T) {
+	empty.reset()
 	i := 6
 
 	err := Validate("empty:\"\"", i)
