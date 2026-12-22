@@ -1,4 +1,4 @@
-# This workflow will build a golang project
+# This workflow will build and test the Go module across platforms and Go versions.
 # For more information see: https://docs.github.com/en/actions/automating-builds-and-tests/building-and-testing-go
 
 name: Go Test
@@ -11,24 +11,58 @@ on:
     branches:
       - master
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  build:
-    runs-on: ubuntu-latest
+  test:
+    name: Go ${{ matrix.go }} (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        go: ['1.25', '1.26', '1.27']
+
     steps:
       - uses: actions/checkout@v4
 
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version: '1.23'
+          go-version: ${{ matrix.go }}
+          cache: true
+
+      - name: Check Format
+        if: matrix.os == 'ubuntu-latest' && matrix.go == '1.27'
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then
+            echo "Unformatted files:"
+            echo "$unformatted"
+            exit 1
+          fi
 
       - name: Run Vet
         run: go vet ./...
 
+      - name: Run Test (with coverage)
+        if: matrix.os == 'ubuntu-latest' && matrix.go == '1.27'
+        run: go test -race -shuffle=on -count=1 -coverprofile=coverage.txt -covermode=atomic ./...
+
       - name: Run Test
-        run: go test -race -shuffle=on -coverprofile=coverage.txt -covermode=atomic ./...
+        if: !(matrix.os == 'ubuntu-latest' && matrix.go == '1.27')
+        run: go test -race -shuffle=on -count=1 ./...
 
       - name: Upload coverage reports to Codecov
+        if: matrix.os == 'ubuntu-latest' && matrix.go == '1.27'
         uses: codecov/codecov-action@v5
+        with:
+          files: ./coverage.txt
+          fail_ci_if_error: false
         env:
           CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
