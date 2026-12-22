@@ -17,10 +17,31 @@
 package conf
 
 import (
+	"errors"
+	"strings"
 	"testing"
 
 	"go-spring.dev/spring/internal/utils/assert"
 )
+
+type errReader struct{}
+
+func (errReader) Read([]byte) (int, error) {
+	return 0, errors.New("read failed")
+}
+
+func TestRead(t *testing.T) {
+	_, err := Read(errReader{}, ".properties")
+	assert.Error(t, err, "read failed")
+
+	_, err = Read(strings.NewReader("a=b"), ".xyz")
+	assert.Error(t, err, "unsupported file type \\.xyz")
+
+	p, err := Read(strings.NewReader("a=1\nb.c=hello\n"), ".properties")
+	assert.Nil(t, err)
+	assert.Equal(t, p.Get("a"), "1")
+	assert.Equal(t, p.Get("b.c"), "hello")
+}
 
 func TestRegisterConverter(t *testing.T) {
 	assert.Panic(t, func() {
@@ -83,6 +104,17 @@ func TestProperties(t *testing.T) {
 	})
 	assert.Equal(t, p.Get("int"), "1")
 	assert.Equal(t, p.Get("float", Def("3.0")), "3.0")
+
+	// explicit empty string should override default value
+	assert.Nil(t, p.Set("empty", ""))
+	val, ok := p.Lookup("empty")
+	assert.True(t, ok)
+	assert.Equal(t, val, "")
+	assert.Equal(t, p.Get("empty", Def("fallback")), "")
+
+	_, ok = p.Lookup("missing")
+	assert.False(t, ok)
+	assert.Equal(t, p.Get("missing", Def("fallback")), "fallback")
 }
 
 func TestProperties_Merge(t *testing.T) {

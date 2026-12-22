@@ -98,7 +98,7 @@ func (s *Storage) Data() map[string]string {
 
 // Keys returns keys of the properties.
 func (s *Storage) Keys() []string {
-	return utils.SortedKeys(s.data)
+	return utils.SortedKeysMap(s.data)
 }
 
 // SubKeys returns the sub keys of the key item.
@@ -128,7 +128,7 @@ func (s *Storage) SubKeys(key string, recursive bool) ([]string, error) {
 	}
 
 	m := tree.data.(map[string]*treeNode)
-	keys := utils.SortedKeys(m)
+	keys := utils.SortedKeysMap(m)
 	return keys, nil
 }
 
@@ -167,6 +167,12 @@ func (s *Storage) Has(key string) bool {
 func (s *Storage) Get(key string) string {
 	val, _ := s.data[key]
 	return val
+}
+
+// Lookup returns the key's value and whether the key exists as a leaf value.
+func (s *Storage) Lookup(key string) (string, bool) {
+	val, ok := s.data[key]
+	return val, ok
 }
 
 // Set stores the key and its value.

@@ -235,4 +235,28 @@ func TestStorage(t *testing.T) {
 		assert.Equal(t, s1.Keys(), []string{"s[0]", "s[1]"})
 	})
 
+	t.Run("recursive subkeys and empty copy", func(t *testing.T) {
+		empty := NewStorage()
+		emptyCopy := empty.Copy()
+		assert.Nil(t, emptyCopy.Data())
+		assert.Nil(t, emptyCopy.Keys())
+
+		s := NewStorage()
+		assert.Nil(t, s.Set("m.a.b", "1"))
+		assert.Nil(t, s.Set("m.c", "2"))
+		assert.Nil(t, s.Set("m.d[0]", "3"))
+
+		subKeys, err := s.SubKeys("m", true)
+		assert.Nil(t, err)
+		assert.Equal(t, subKeys, []string{"a.b", "c", "d.0"})
+
+		val, ok := s.Lookup("m.c")
+		assert.True(t, ok)
+		assert.Equal(t, val, "2")
+		_, ok = s.Lookup("m")
+		assert.False(t, ok)
+		_, ok = s.Lookup("missing")
+		assert.False(t, ok)
+	})
+
 }

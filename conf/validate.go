@@ -19,13 +19,18 @@ package conf
 import (
 	"fmt"
 	"reflect"
+	"sync"
 
 	"github.com/expr-lang/expr"
+	"github.com/expr-lang/expr/vm"
 )
 
-var validators = map[string]Validator{
-	"expr": &exprValidator{},
-}
+var (
+	validatorsMu sync.RWMutex
+	validators   = map[string]Validator{
+		"expr": &exprValidator{},
+	}
+)
 
 // Validator is interface for validating a field.
 type Validator interface {
@@ -34,18 +39,33 @@ type Validator interface {
 
 // Register registers a Validator with tag name.
 func Register(name string, v Validator) {
+	validatorsMu.Lock()
+	defer validatorsMu.Unlock()
 	validators[name] = v
+}
+
+type matchedValidator struct {
+	tag string
+	v   Validator
 }
 
 // Validate validates a single variable.
 func Validate(tag reflect.StructTag, i interface{}) error {
-	if len(tag) > 0 {
-		for name, v := range validators {
-			if s, ok := tag.Lookup(name); ok && s != "-" {
-				if err := v.Field(s, i); err != nil {
-					return err
-				}
-			}
+	if len(tag) == 0 {
+		return nil
+	}
+	validatorsMu.RLock()
+	var matched []matchedValidator
+	for name, v := range validators {
+		if s, ok := tag.Lookup(name); ok && s != "-" {
+			matched = append(matched, matchedValidator{tag: s, v: v})
+		}
+	}
+	validatorsMu.RUnlock()
+
+	for _, m := range matched {
+		if err := m.v.Field(m.tag, i); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -95,11 +115,29 @@ func validStruct(v reflect.Value) error {
 	return nil
 }
 
-type exprValidator struct{}
+type exprValidator struct {
+	cache sync.Map // map[string]*vm.Program
+}
+
+func (d *exprValidator) compile(tag string) (*vm.Program, error) {
+	if cached, ok := d.cache.Load(tag); ok {
+		return cached.(*vm.Program), nil
+	}
+	program, err := expr.Compile(tag)
+	if err != nil {
+		return nil, err
+	}
+	actual, _ := d.cache.LoadOrStore(tag, program)
+	return actual.(*vm.Program), nil
+}
 
 // Field validates a single variable.
-func (d exprValidator) Field(tag string, i interface{}) error {
-	r, err := expr.Eval(tag, map[string]interface{}{"$": i})
+func (d *exprValidator) Field(tag string, i interface{}) error {
+	program, err := d.compile(tag)
+	if err != nil {
+		return fmt.Errorf("eval %q returns: %w", tag, err)
+	}
+	r, err := expr.Run(program, map[string]interface{}{"$": i})
 	if err != nil {
 		return fmt.Errorf("eval %q returns: %w", tag, err)
 	}

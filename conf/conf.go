@@ -22,10 +22,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/ioutil"
+	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/spf13/cast"
@@ -43,10 +44,32 @@ type Splitter func(string) ([]string, error)
 type Reader func(b []byte) (map[string]interface{}, error)
 
 var (
+	registryMu sync.RWMutex
 	readers    = map[string]Reader{}
 	splitters  = map[string]Splitter{}
 	converters = map[reflect.Type]utils.Converter{}
 )
+
+func getReader(ext string) (Reader, bool) {
+	registryMu.RLock()
+	r, ok := readers[ext]
+	registryMu.RUnlock()
+	return r, ok
+}
+
+func getSplitter(name string) Splitter {
+	registryMu.RLock()
+	fn := splitters[name]
+	registryMu.RUnlock()
+	return fn
+}
+
+func getConverter(t reflect.Type) utils.Converter {
+	registryMu.RLock()
+	fn := converters[t]
+	registryMu.RUnlock()
+	return fn
+}
 
 func init() {
 
@@ -76,6 +99,8 @@ func init() {
 
 // RegisterReader registers its Reader for some kind of file extension.
 func RegisterReader(r Reader, ext ...string) {
+	registryMu.Lock()
+	defer registryMu.Unlock()
 	for _, s := range ext {
 		readers[s] = r
 	}
@@ -83,11 +108,15 @@ func RegisterReader(r Reader, ext ...string) {
 
 // RegisterSplitter registers a Splitter and named it.
 func RegisterSplitter(name string, fn Splitter) {
+	registryMu.Lock()
+	defer registryMu.Unlock()
 	splitters[name] = fn
 }
 
 // RemoveSplitter removes a Splitter by its name, only for unit testing.
 func RemoveSplitter(name string) {
+	registryMu.Lock()
+	defer registryMu.Unlock()
 	delete(splitters, name)
 }
 
@@ -98,6 +127,8 @@ func RegisterConverter(fn utils.Converter) {
 	if !utils.IsConverter(t) {
 		panic(errors.New("converter is func(string)(type,error)"))
 	}
+	registryMu.Lock()
+	defer registryMu.Unlock()
 	converters[t.Out(0)] = fn
 }
 
@@ -146,7 +177,7 @@ func Load(file string) (*Properties, error) {
 
 // Load loads properties from file.
 func (p *Properties) Load(file string) error {
-	b, err := ioutil.ReadFile(file)
+	b, err := os.ReadFile(file)
 	if err != nil {
 		return err
 	}
@@ -164,7 +195,7 @@ func Read(r io.Reader, ext string) (*Properties, error) {
 
 // Read creates *Properties from io.Reader, ext is the file name extension.
 func (p *Properties) Read(r io.Reader, ext string) error {
-	b, err := ioutil.ReadAll(r)
+	b, err := io.ReadAll(r)
 	if err != nil {
 		return err
 	}
@@ -182,7 +213,7 @@ func Bytes(b []byte, ext string) (*Properties, error) {
 
 // Bytes loads properties from []byte, ext is the file name extension.
 func (p *Properties) Bytes(b []byte, ext string) error {
-	r, ok := readers[ext]
+	r, ok := getReader(ext)
 	if !ok {
 		return fmt.Errorf("unsupported file type %s", ext)
 	}
@@ -241,10 +272,14 @@ func Def(v string) GetOption {
 	}
 }
 
+// Lookup returns key's value and whether the key exists as a leaf value.
+func (p *Properties) Lookup(key string) (string, bool) {
+	return p.storage.Lookup(key)
+}
+
 // Get returns key's value, using Def to return a default value.
 func (p *Properties) Get(key string, opts ...GetOption) string {
-	val := p.storage.Get(key)
-	if val != "" {
+	if val, ok := p.storage.Lookup(key); ok {
 		return val
 	}
 	arg := getArg{}

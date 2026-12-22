@@ -1399,3 +1399,67 @@ func TestBind_ReflectValue(t *testing.T) {
 		assert.Equal(t, i, 1)
 	})
 }
+
+func TestBind_OverflowAndCircularReference(t *testing.T) {
+	t.Run("numeric overflow returns error", func(t *testing.T) {
+		var u8 uint8
+		err := assert.Must(Map(map[string]interface{}{"v": "300"})).Bind(&u8, Key("v"))
+		assert.Error(t, err, "value out of range")
+
+		var i8 int8
+		err = assert.Must(Map(map[string]interface{}{"v": "200"})).Bind(&i8, Key("v"))
+		assert.Error(t, err, "value out of range")
+
+		var f32 float32
+		err = assert.Must(Map(map[string]interface{}{"v": "1e100"})).Bind(&f32, Key("v"))
+		assert.Error(t, err, "value out of range")
+
+		// valid boundary values still succeed
+		assert.Nil(t, assert.Must(Map(map[string]interface{}{"v": "255"})).Bind(&u8, Key("v")))
+		assert.Equal(t, u8, uint8(255))
+		assert.Nil(t, assert.Must(Map(map[string]interface{}{"v": "-128"})).Bind(&i8, Key("v")))
+		assert.Equal(t, i8, int8(-128))
+	})
+
+	t.Run("circular property reference returns error", func(t *testing.T) {
+		p := assert.Must(Map(map[string]interface{}{
+			"a": "${b}",
+			"b": "${a}",
+		}))
+		var s string
+		err := p.Bind(&s, Key("a"))
+		assert.Error(t, err, "circular property reference: a -> b -> a")
+
+		p2 := assert.Must(Map(map[string]interface{}{
+			"self": "${self}",
+		}))
+		_, err = p2.Resolve("${self}")
+		assert.Error(t, err, "circular property reference: self -> self")
+	})
+
+	t.Run("explicit empty string overrides default", func(t *testing.T) {
+		p := assert.Must(Map(map[string]interface{}{
+			"explicit_empty": "",
+		}))
+		var cfg struct {
+			Explicit string `value:"${explicit_empty:=default_val}"`
+			Missing  string `value:"${missing_key:=default_val}"`
+		}
+		assert.Nil(t, p.Bind(&cfg))
+		assert.Equal(t, cfg.Explicit, "")
+		assert.Equal(t, cfg.Missing, "default_val")
+
+		// YAML null falls back to default while YAML explicit "" overrides default
+		yp, err := Bytes([]byte("port: null\nempty_bare:\nname: \"\"\n"), ".yaml")
+		assert.Nil(t, err)
+		var ycfg struct {
+			Port int    `value:"${port:=8080}"`
+			Bare int    `value:"${empty_bare:=9090}"`
+			Name string `value:"${name:=fallback}"`
+		}
+		assert.Nil(t, yp.Bind(&ycfg))
+		assert.Equal(t, ycfg.Port, 8080)
+		assert.Equal(t, ycfg.Bare, 9090)
+		assert.Equal(t, ycfg.Name, "")
+	})
+}

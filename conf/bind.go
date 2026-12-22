@@ -127,7 +127,7 @@ func BindValue(p *Properties, v reflect.Value, t reflect.Type, param BindParam, 
 		return fmt.Errorf("bind %s error: %w", param.Path, err)
 	}
 
-	fn := converters[t]
+	fn := getConverter(t)
 	if fn == nil && v.Kind() == reflect.Struct {
 		if err := bindStruct(p, v, t, param, filter); err != nil {
 			//return fmt.Errorf("bind %s error: %w", param.Path, err)
@@ -160,7 +160,7 @@ func BindValue(p *Properties, v reflect.Value, t reflect.Type, param BindParam, 
 	switch v.Kind() {
 	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
 		var u uint64
-		if u, err = strconv.ParseUint(val, 0, 0); err == nil {
+		if u, err = strconv.ParseUint(val, 0, t.Bits()); err == nil {
 			if err = Validate(param.Validate, u); err != nil {
 				return fmt.Errorf("validate %s error: %w", param.Path, err)
 			}
@@ -170,7 +170,7 @@ func BindValue(p *Properties, v reflect.Value, t reflect.Type, param BindParam, 
 		return fmt.Errorf("bind %s error: %w", param.Path, err)
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
 		var i int64
-		if i, err = strconv.ParseInt(val, 0, 0); err == nil {
+		if i, err = strconv.ParseInt(val, 0, t.Bits()); err == nil {
 			if err = Validate(param.Validate, i); err != nil {
 				return fmt.Errorf("validate %s error: %w", param.Path, err)
 			}
@@ -180,7 +180,7 @@ func BindValue(p *Properties, v reflect.Value, t reflect.Type, param BindParam, 
 		return fmt.Errorf("bind %s error: %w", param.Path, err)
 	case reflect.Float32, reflect.Float64:
 		var f float64
-		if f, err = strconv.ParseFloat(val, 64); err == nil {
+		if f, err = strconv.ParseFloat(val, t.Bits()); err == nil {
 			if err = Validate(param.Validate, f); err != nil {
 				return fmt.Errorf("validate %s error: %w", param.Path, err)
 			}
@@ -272,7 +272,7 @@ func getSlice(p *Properties, et reflect.Type, param BindParam) (*Properties, err
 			if param.Tag.Def == "" {
 				return nil, nil
 			}
-			if !utils.IsPrimitiveValueType(et) && converters[et] == nil {
+			if !utils.IsPrimitiveValueType(et) && getConverter(et) == nil {
 				return nil, fmt.Errorf("slice can't have a non empty default value")
 			}
 			strVal = param.Tag.Def
@@ -292,7 +292,7 @@ func getSlice(p *Properties, et reflect.Type, param BindParam) (*Properties, err
 		for i := range arrVal {
 			arrVal[i] = strings.TrimSpace(arrVal[i])
 		}
-	} else if fn := splitters[s]; fn != nil {
+	} else if fn := getSplitter(s); fn != nil {
 		if arrVal, err = fn(strVal); err != nil {
 			return nil, fmt.Errorf("split error: %w", err)
 		}
@@ -424,11 +424,27 @@ func bindStruct(p *Properties, v reflect.Value, t reflect.Type, param BindParam,
 
 // resolve returns property references processed property value.
 func resolve(p *Properties, param BindParam) (string, error) {
-	if val := p.storage.Get(param.Key); val != "" {
-		return resolveString(p, val)
+	return resolveWithStack(p, param, nil)
+}
+
+func resolveWithStack(p *Properties, param BindParam, stack []string) (string, error) {
+	if param.Key != "" {
+		for _, k := range stack {
+			if k == param.Key {
+				cycle := append(append([]string{}, stack...), param.Key)
+				return "", fmt.Errorf("circular property reference: %s", strings.Join(cycle, " -> "))
+			}
+		}
+	}
+	nextStack := stack
+	if param.Key != "" {
+		nextStack = append(stack[:len(stack):len(stack)], param.Key)
+	}
+	if val, ok := p.storage.Lookup(param.Key); ok {
+		return resolveStringWithStack(p, val, nextStack)
 	}
 	if param.Tag.HasDef {
-		return resolveString(p, param.Tag.Def)
+		return resolveStringWithStack(p, param.Tag.Def, nextStack)
 	}
 	if p.storage.Has(param.Key) {
 		return "", nil
@@ -438,6 +454,10 @@ func resolve(p *Properties, param BindParam) (string, error) {
 
 // resolveString returns property references processed string.
 func resolveString(p *Properties, s string) (string, error) {
+	return resolveStringWithStack(p, s, nil)
+}
+
+func resolveStringWithStack(p *Properties, s string, stack []string) (string, error) {
 
 	var (
 		length = len(s)
@@ -476,12 +496,12 @@ func resolveString(p *Properties, s string) (string, error) {
 	var param BindParam
 	_ = param.BindTag(s[start:end+1], "")
 
-	s1, err := resolve(p, param)
+	s1, err := resolveWithStack(p, param, stack)
 	if err != nil {
 		return "", fmt.Errorf("resolve string %q error: %w", s, err)
 	}
 
-	s2, err := resolveString(p, s[end+1:])
+	s2, err := resolveStringWithStack(p, s[end+1:], stack)
 	if err != nil {
 		return "", fmt.Errorf("resolve string %q error: %w", s, err)
 	}

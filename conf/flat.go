@@ -19,6 +19,7 @@ package conf
 import (
 	"fmt"
 	"reflect"
+	"time"
 
 	"github.com/spf13/cast"
 )
@@ -56,6 +57,10 @@ func flatten(key string, val interface{}, result map[string]string) {
 			flatten(subKey, subValue, result)
 		}
 	default:
+		if t, ok := val.(time.Time); ok {
+			result[key] = t.Format(time.RFC3339Nano)
+			return
+		}
 		result[key] = cast.ToString(val)
 	}
 }

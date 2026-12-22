@@ -81,4 +81,34 @@ func TestValidateStruct(t *testing.T) {
 	err = ValidateStruct(tf3)
 	assert.Error(t, err, "validate failed on \"\\$>100\" for value 0")
 
+	// pointer to struct & nil pointer & non-struct & nested pointer struct
+	var nilForm *testForm
+	assert.Nil(t, ValidateStruct(nilForm))
+	assert.Nil(t, ValidateStruct(&tf1))
+	assert.Error(t, ValidateStruct(123), "int: is not a struct")
+
+	type nestedPtrForm struct {
+		Inner *testForm
+	}
+	assert.Nil(t, ValidateStruct(&nestedPtrForm{Inner: &tf1}))
+	assert.Error(t, ValidateStruct(&nestedPtrForm{Inner: &tf2}), "validate failed on \"\\$>=18\" for value 17")
+
+	// non-bool expr error
+	err = Validate("expr:\"$+1\"", 1)
+	assert.Error(t, err, "doesn't return bool")
+
+	// repeated validation hits compiled program cache
+	for k := 0; k < 5; k++ {
+		assert.Nil(t, Validate("expr:\"$>=10\"", 10+k))
+	}
+}
+
+func BenchmarkExprValidator(b *testing.B) {
+	const tag = `expr:"$>=18 && $<=120"`
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if err := Validate(tag, 25); err != nil {
+			b.Fatal(err)
+		}
+	}
 }
