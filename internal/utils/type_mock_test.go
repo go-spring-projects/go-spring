@@ -20,8 +20,8 @@ import (
 	"reflect"
 	"testing"
 
-	"go.uber.org/mock/gomock"
 	"go-spring.dev/spring/internal/utils/assert"
+	"go.uber.org/mock/gomock"
 )
 
 func TestBeanSelector(t *testing.T) {

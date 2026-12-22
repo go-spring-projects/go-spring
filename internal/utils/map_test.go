@@ -27,9 +27,9 @@ func TestSortedKeys(t *testing.T) {
 	assert.Panic(t, func() {
 		SortedKeys(3)
 	}, "should be a map")
-	keys := SortedKeys(map[string]interface{}{})
+	keys := SortedKeys(map[string]any{})
 	assert.Nil(t, keys)
-	keys = SortedKeys(map[string]interface{}{"1": 1, "2": 2, "3": 3, "4": 4})
+	keys = SortedKeys(map[string]any{"1": 1, "2": 2, "3": 3, "4": 4})
 	assert.Equal(t, keys, []string{"1", "2", "3", "4"})
 	keys = SortedKeys(map[string]string{})
 	assert.Nil(t, keys)
@@ -45,9 +45,9 @@ func TestKeys(t *testing.T) {
 	assert.Panic(t, func() {
 		Keys(3)
 	}, "should be a map")
-	keys := Keys(map[string]interface{}{})
+	keys := Keys(map[string]any{})
 	assert.Nil(t, keys)
-	keys = Keys(map[string]interface{}{"1": 1, "2": 2, "3": 3, "4": 4})
+	keys = Keys(map[string]any{"1": 1, "2": 2, "3": 3, "4": 4})
 	sort.Strings(keys)
 	assert.Equal(t, keys, []string{"1", "2", "3", "4"})
 	keys = Keys(map[string]string{})

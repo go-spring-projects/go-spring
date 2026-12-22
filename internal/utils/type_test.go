@@ -250,7 +250,7 @@ func TestPkgPath(t *testing.T) {
 
 func TestTypeName(t *testing.T) {
 
-	data := map[interface{}]struct {
+	data := map[any]struct {
 		typeName string
 		baseName string
 	}{
@@ -395,7 +395,7 @@ func TestTypeName(t *testing.T) {
 func TestIsValueType(t *testing.T) {
 
 	data := []struct {
-		i interface{}
+		i any
 		v bool
 	}{
 		{true, true},                 // Bool
@@ -446,7 +446,7 @@ func TestIsValueType(t *testing.T) {
 func TestIsBeanType(t *testing.T) {
 
 	data := []struct {
-		i interface{}
+		i any
 		v bool
 	}{
 		{true, false},                                // Bool
@@ -537,7 +537,13 @@ func TestIsStructPtr(t *testing.T) {
 }
 
 func TestIsConstructor(t *testing.T) {
+	assert.False(t, IsConstructor(nil))
+	assert.False(t, IsConstructor(reflect.TypeOf(3)))
 	assert.False(t, IsConstructor(reflect.TypeOf(func() {})))
+	assert.False(t, IsBeanType(nil))
+	assert.False(t, IsValueType(nil))
+	assert.False(t, IsErrorType(nil))
+	assert.False(t, IsConverter(nil))
 	assert.True(t, IsConstructor(reflect.TypeOf(func() string { return "" })))
 	assert.True(t, IsConstructor(reflect.TypeOf(func() *string { return nil })))
 	assert.True(t, IsConstructor(reflect.TypeOf(func() *testdata.Receiver { return nil })))

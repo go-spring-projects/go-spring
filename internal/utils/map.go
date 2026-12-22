@@ -39,7 +39,7 @@ func SortedKeysMap[K ~string, V any](m map[K]V) []K {
 }
 
 // SortedKeys returns the keys of the map m in sorted order.
-func SortedKeys(i interface{}) []string {
+func SortedKeys(i any) []string {
 	keys := Keys(i)
 	if len(keys) == 0 {
 		return nil
@@ -49,9 +49,9 @@ func SortedKeys(i interface{}) []string {
 }
 
 // Keys returns the keys of the map m in indeterminate order.
-func Keys(i interface{}) []string {
+func Keys(i any) []string {
 	switch m := i.(type) {
-	case map[string]interface{}:
+	case map[string]any:
 		if len(m) == 0 {
 			return nil
 		}

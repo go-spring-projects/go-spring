@@ -34,9 +34,9 @@ func (m *MockT) EXPECT() *MockTMockRecorder {
 }
 
 // Error mocks base method.
-func (m *MockT) Error(args ...interface{}) {
+func (m *MockT) Error(args ...any) {
 	m.ctrl.T.Helper()
-	varargs := []interface{}{}
+	varargs := []any{}
 	for _, a := range args {
 		varargs = append(varargs, a)
 	}
@@ -44,7 +44,7 @@ func (m *MockT) Error(args ...interface{}) {
 }
 
 // Error indicates an expected call of Error.
-func (mr *MockTMockRecorder) Error(args ...interface{}) *gomock.Call {
+func (mr *MockTMockRecorder) Error(args ...any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Error", reflect.TypeOf((*MockT)(nil).Error), args...)
 }

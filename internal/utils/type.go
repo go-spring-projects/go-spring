@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-//go:generate mockgen -build_flags="-mod=mod" -package=util -source=type.go -destination=type_mock.go
+//go:generate mockgen -build_flags="-mod=mod" -package=utils -source=type.go -destination=type_mock.go
 
 package utils
 
@@ -31,7 +31,7 @@ var errorType = reflect.TypeOf((*error)(nil)).Elem()
 var contextType = reflect.TypeOf((*context.Context)(nil)).Elem()
 
 // TypeName returns a fully qualified name consisting of package path and type name.
-func TypeName(i interface{}) string {
+func TypeName(i any) string {
 
 	var typ reflect.Type
 	switch o := i.(type) {
@@ -60,13 +60,13 @@ func TypeName(i interface{}) string {
 
 // A BeanSelector can be the ID of a bean, a `reflect.Type`, a pointer such as
 // `(*error)(nil)`, or a BeanDefinition value.
-type BeanSelector interface{}
+type BeanSelector any
 
 // A BeanDefinition describes a bean whose lifecycle is managed by IoC container.
 type BeanDefinition interface {
 	Type() reflect.Type
 	Value() reflect.Value
-	Interface() interface{}
+	Interface() any
 	ID() string
 	BeanName() string
 	TypeName() string
@@ -76,7 +76,7 @@ type BeanDefinition interface {
 
 // Converter converts string value into user-defined value. It should be function
 // type, and its prototype is func(string)(type,error).
-type Converter interface{}
+type Converter any
 
 // IsConverter returns whether `t` is a converter type.
 func IsConverter(t reflect.Type) bool {
@@ -89,12 +89,12 @@ func IsConverter(t reflect.Type) bool {
 
 // IsFuncType returns whether `t` is func type.
 func IsFuncType(t reflect.Type) bool {
-	return t.Kind() == reflect.Func
+	return t != nil && t.Kind() == reflect.Func
 }
 
 // IsErrorType returns whether `t` is error type.
 func IsErrorType(t reflect.Type) bool {
-	return t == errorType || t.Implements(errorType)
+	return t != nil && (t == errorType || t.Implements(errorType))
 }
 
 // IsContextType returns whether `t` is context.Context type.
@@ -121,8 +121,11 @@ func IsStructPtr(t reflect.Type) bool {
 // It should be a function first, has any number of inputs and supports the option
 // pattern input, has one or two outputs and the second output should be an error.
 func IsConstructor(t reflect.Type) bool {
+	if !IsFuncType(t) {
+		return false
+	}
 	returnError := t.NumOut() == 2 && IsErrorType(t.Out(1))
-	return IsFuncType(t) && (t.NumOut() == 1 || returnError)
+	return t.NumOut() == 1 || returnError
 }
 
 // HasReceiver returns whether the function has a receiver.
@@ -161,6 +164,9 @@ func IsPrimitiveValueType(t reflect.Type) bool {
 // composite type including array, slice, map and struct, such as []int, [3]string,
 // []string, map[int]int, map[string]string, etc.
 func IsValueType(t reflect.Type) bool {
+	if t == nil {
+		return false
+	}
 	fn := func(t reflect.Type) bool {
 		return IsPrimitiveValueType(t) || t.Kind() == reflect.Struct
 	}
@@ -174,6 +180,9 @@ func IsValueType(t reflect.Type) bool {
 
 // IsBeanType returns whether `t` is a bean type.
 func IsBeanType(t reflect.Type) bool {
+	if t == nil {
+		return false
+	}
 	switch t.Kind() {
 	case reflect.Chan, reflect.Func, reflect.Interface:
 		return true

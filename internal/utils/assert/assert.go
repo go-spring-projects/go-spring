@@ -30,7 +30,7 @@ import (
 // T is the minimum interface of *testing.T.
 type T interface {
 	Helper()
-	Error(args ...interface{})
+	Error(args ...any)
 }
 
 func fail(t T, str string, msg ...string) {
@@ -71,11 +71,11 @@ func isNil(v reflect.Value) bool {
 }
 
 // Nil assertion failed when got is not nil.
-func Nil(t T, got interface{}, msg ...string) {
+func Nil(t T, got any, msg ...string) {
 	t.Helper()
 	// Why can't we use got==nil to judge？Because if
 	// a := (*int)(nil)        // %T == *int
-	// b := (interface{})(nil) // %T == <nil>
+	// b := (any)(nil)         // %T == <nil>
 	// then a==b is false, because they are different types.
 	if !isNil(reflect.ValueOf(got)) {
 		str := fmt.Sprintf("got (%T) %v but expect nil", got, got)
@@ -84,7 +84,7 @@ func Nil(t T, got interface{}, msg ...string) {
 }
 
 // NotNil assertion failed when got is nil.
-func NotNil(t T, got interface{}, msg ...string) {
+func NotNil(t T, got any, msg ...string) {
 	t.Helper()
 	if isNil(reflect.ValueOf(got)) {
 		fail(t, "got nil but expect not nil", msg...)
@@ -92,7 +92,7 @@ func NotNil(t T, got interface{}, msg ...string) {
 }
 
 // Equal assertion failed when got and expect are not `deeply equal`.
-func Equal(t T, got interface{}, expect interface{}, msg ...string) {
+func Equal(t T, got any, expect any, msg ...string) {
 	t.Helper()
 	if !reflect.DeepEqual(got, expect) {
 		str := fmt.Sprintf("got (%T) %v but expect (%T) %v", got, got, expect, expect)
@@ -109,7 +109,7 @@ func Must[T any](value T, err error) T {
 }
 
 // NotEqual assertion failed when got and expect are `deeply equal`.
-func NotEqual(t T, got interface{}, expect interface{}, msg ...string) {
+func NotEqual(t T, got any, expect any, msg ...string) {
 	t.Helper()
 	if reflect.DeepEqual(got, expect) {
 		str := fmt.Sprintf("got (%T) %v but expect not (%T) %v", got, got, expect, expect)
@@ -120,12 +120,12 @@ func NotEqual(t T, got interface{}, expect interface{}, msg ...string) {
 // JsonEqual assertion failed when got and expect are not `json equal`.
 func JsonEqual(t T, got string, expect string, msg ...string) {
 	t.Helper()
-	var gotJson interface{}
+	var gotJson any
 	if err := json.Unmarshal([]byte(got), &gotJson); err != nil {
 		fail(t, err.Error(), msg...)
 		return
 	}
-	var expectJson interface{}
+	var expectJson any
 	if err := json.Unmarshal([]byte(expect), &expectJson); err != nil {
 		fail(t, err.Error(), msg...)
 		return
@@ -137,7 +137,7 @@ func JsonEqual(t T, got string, expect string, msg ...string) {
 }
 
 // Same assertion failed when got and expect are not same.
-func Same(t T, got interface{}, expect interface{}, msg ...string) {
+func Same(t T, got any, expect any, msg ...string) {
 	t.Helper()
 	if got != expect {
 		str := fmt.Sprintf("got (%T) %v but expect (%T) %v", got, got, expect, expect)
@@ -146,7 +146,7 @@ func Same(t T, got interface{}, expect interface{}, msg ...string) {
 }
 
 // NotSame assertion failed when got and expect are same.
-func NotSame(t T, got interface{}, expect interface{}, msg ...string) {
+func NotSame(t T, got any, expect any, msg ...string) {
 	t.Helper()
 	if got == expect {
 		str := fmt.Sprintf("expect not (%T) %v", expect, expect)
@@ -202,7 +202,7 @@ func matches(t T, got string, expr string, msg ...string) {
 }
 
 // TypeOf assertion failed when got and expect are not same type.
-func TypeOf(t T, got interface{}, expect interface{}, msg ...string) {
+func TypeOf(t T, got any, expect any, msg ...string) {
 	t.Helper()
 
 	e1 := reflect.TypeOf(got)
@@ -218,7 +218,7 @@ func TypeOf(t T, got interface{}, expect interface{}, msg ...string) {
 }
 
 // Implements assertion failed when got doesn't implement expect.
-func Implements(t T, got interface{}, expect interface{}, msg ...string) {
+func Implements(t T, got any, expect any, msg ...string) {
 	t.Helper()
 
 	e1 := reflect.TypeOf(got)
@@ -239,7 +239,7 @@ func Implements(t T, got interface{}, expect interface{}, msg ...string) {
 }
 
 // InSlice assertion failed when got is not in expect array & slice.
-func InSlice(t T, got interface{}, expect interface{}, msg ...string) {
+func InSlice(t T, got any, expect any, msg ...string) {
 	t.Helper()
 
 	v := reflect.ValueOf(expect)
@@ -260,7 +260,7 @@ func InSlice(t T, got interface{}, expect interface{}, msg ...string) {
 }
 
 // NotInSlice assertion failed when got is in expect array & slice.
-func NotInSlice(t T, got interface{}, expect interface{}, msg ...string) {
+func NotInSlice(t T, got any, expect any, msg ...string) {
 	t.Helper()
 
 	v := reflect.ValueOf(expect)
@@ -287,7 +287,7 @@ func NotInSlice(t T, got interface{}, expect interface{}, msg ...string) {
 }
 
 // SubInSlice assertion failed when got is not sub in expect array & slice.
-func SubInSlice(t T, got interface{}, expect interface{}, msg ...string) {
+func SubInSlice(t T, got any, expect any, msg ...string) {
 	t.Helper()
 
 	v1 := reflect.ValueOf(got)
@@ -317,7 +317,7 @@ func SubInSlice(t T, got interface{}, expect interface{}, msg ...string) {
 }
 
 // InMapKeys assertion failed when got is not in keys of expect map.
-func InMapKeys(t T, got interface{}, expect interface{}, msg ...string) {
+func InMapKeys(t T, got any, expect any, msg ...string) {
 	t.Helper()
 
 	switch v := reflect.ValueOf(expect); v.Kind() {
@@ -338,7 +338,7 @@ func InMapKeys(t T, got interface{}, expect interface{}, msg ...string) {
 }
 
 // InMapValues assertion failed when got is not in values of expect map.
-func InMapValues(t T, got interface{}, expect interface{}, msg ...string) {
+func InMapValues(t T, got any, expect any, msg ...string) {
 	t.Helper()
 
 	switch v := reflect.ValueOf(expect); v.Kind() {

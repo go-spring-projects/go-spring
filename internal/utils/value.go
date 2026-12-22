@@ -40,7 +40,7 @@ func Indirect(t reflect.Type) reflect.Type {
 }
 
 // FileLineFromPC returns a function's name, file name and line number.
-func FileLineFromPC(fn interface{}) (file string, line int, fnName string) {
+func FileLineFromPC(fn any) (file string, line int, fnName string) {
 
 	fnPtr := reflect.ValueOf(fn).Pointer()
 	fnInfo := runtime.FuncForPC(fnPtr)

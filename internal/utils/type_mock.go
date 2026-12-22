@@ -99,10 +99,10 @@ func (mr *MockBeanDefinitionMockRecorder) ID() *gomock.Call {
 }
 
 // Interface mocks base method.
-func (m *MockBeanDefinition) Interface() interface{} {
+func (m *MockBeanDefinition) Interface() any {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Interface")
-	ret0, _ := ret[0].(interface{})
+	ret0, _ := ret[0].(any)
 	return ret0
 }
 
