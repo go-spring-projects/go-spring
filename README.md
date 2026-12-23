@@ -8,7 +8,7 @@
 [4]: LICENSE
 [5]: https://img.shields.io/github/v/release/go-spring-projects/go-spring?color=orange
 [6]: https://github.com/go-spring-projects/go-spring/releases/latest
-[7]: https://github.com/go-spring-projects/go-spring/workflows/Go%20Test/badge.svg?branch=master
+[7]: https://github.com/go-spring-projects/go-spring/actions/workflows/go.yml/badge.svg?branch=master
 [8]: https://github.com/go-spring-projects/go-spring/actions?query=branch%3Amaster
 [9]: https://codecov.io/gh/go-spring-projects/go-spring/graph/badge.svg?token=BQ6OKWWOF0
 [10]: https://codecov.io/gh/go-spring-projects/go-spring
@@ -39,7 +39,7 @@ go get go-spring.dev/spring@latest
 
 ### IoC Container
 
-In Go-Spring, **struct pointers (`*T`), interfaces, functions, and channels** can be registered as beans in the IoC container; slices, arrays, and maps of bean types can be used as collection autowire receivers.
+In Go-Spring, **struct pointers (`*T`), interfaces, functions, and channels** can be registered as beans in the IoC container; slices and maps of bean types can be used as collection autowire receivers.
 
 | Java Spring                           | Go-Spring                |
 |:--------------------------------------|:-------------------------|
@@ -353,7 +353,7 @@ func main() {
 }
 
 // Output:
-// panic: container refresh failed: validate MysqlDatabase.Options.Port error: less than min
+// panic: container refresh failed: bind MysqlDatabase.Options error: validate MysqlDatabase.Options.Port error: less than min
 // main.MysqlDatabase.Options
 // 	/projects/go-project/gocase/validator/main.go:58
 ```
@@ -682,6 +682,13 @@ func main() {
 		gs.Property("spring.config.locations", strings.Join(c.StringSlice("config"), ","))
 		if profile := c.String("profile"); profile != "" {
 			gs.Property("spring.config.profiles", profile)
+		}
+		for _, prop := range c.StringSlice("property") {
+			if k, v, ok := strings.Cut(prop, "="); ok {
+				gs.Property(k, v)
+			} else if prop != "" {
+				gs.Property(prop, "true")
+			}
 		}
 		return gs.RunContext(c.Context)
 	}
