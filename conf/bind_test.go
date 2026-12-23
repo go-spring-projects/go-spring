@@ -1476,4 +1476,23 @@ func TestBind_OverflowAndCircularReference(t *testing.T) {
 		assert.Nil(t, p.Bind(&good, Key("m")))
 		assert.Equal(t, good[keyAlias("1")], "a")
 	})
+
+	t.Run("explicit empty string in map[string]string and empty slice validation", func(t *testing.T) {
+		yp, err := Bytes([]byte("labels:\n  a: foo\n  b: \"\"\n"), ".yaml")
+		assert.Nil(t, err)
+		var labels map[string]string
+		assert.Nil(t, yp.Bind(&labels, Key("labels")))
+		assert.Equal(t, labels, map[string]string{"a": "foo", "b": ""})
+
+		// Empty slice must still run Validate (expr:"len($)>0")
+		var cfg struct {
+			Items []string `value:"${items:=}" expr:"len($)>0"`
+		}
+		err = New().Bind(&cfg)
+		assert.Error(t, err, "validate failed")
+
+		// Typed-nil pointer returns clean error instead of panicking
+		var nilPtr *int
+		assert.Error(t, New().Bind(nilPtr), "i should be a ptr")
+	})
 }

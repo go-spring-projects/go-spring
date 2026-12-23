@@ -274,7 +274,7 @@ func recursiveSubKeys(tree *treeNode) (keys []string) {
 
 	for key, node := range m {
 		switch node.node {
-		case nodeTypeValue:
+		case nodeTypeNil, nodeTypeValue:
 			keys = append(keys, key)
 		case nodeTypeArray, nodeTypeMap:
 			getSubKeys := recursiveSubKeys(node)

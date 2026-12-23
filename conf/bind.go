@@ -221,28 +221,25 @@ func bindSlice(p *Properties, v reflect.Value, t reflect.Type, param BindParam, 
 
 	slice := reflect.MakeSlice(t, 0, 0)
 
-	if p == nil {
-		v.Set(slice)
-		return nil
-	}
+	if p != nil {
+		for i := 0; ; i++ {
+			subParam := BindParam{
+				Key:  fmt.Sprintf("%s[%d]", param.Key, i),
+				Path: fmt.Sprintf("%s[%d]", param.Path, i),
+			}
 
-	for i := 0; ; i++ {
-		subParam := BindParam{
-			Key:  fmt.Sprintf("%s[%d]", param.Key, i),
-			Path: fmt.Sprintf("%s[%d]", param.Path, i),
+			if !p.Has(subParam.Key) {
+				break
+			}
+
+			e := reflect.New(et).Elem()
+			err = BindValue(p, e, et, subParam, filter)
+
+			if err != nil {
+				return fmt.Errorf("bind %s error: %w", param.Path, err)
+			}
+			slice = reflect.Append(slice, e)
 		}
-
-		if !p.Has(subParam.Key) {
-			break
-		}
-
-		e := reflect.New(et).Elem()
-		err = BindValue(p, e, et, subParam, filter)
-
-		if err != nil {
-			return fmt.Errorf("bind %s error: %w", param.Path, err)
-		}
-		slice = reflect.Append(slice, e)
 	}
 
 	if err = Validate(param.Validate, slice.Interface()); nil != err {

@@ -122,7 +122,8 @@ func RemoveSplitter(name string) {
 
 // RegisterConverter registers its converter for non-primitive type such as
 // time.Time, time.Duration, or other user-defined value type.
-func RegisterConverter(fn utils.Converter) {
+// fn must have signature func(string) (T, error).
+func RegisterConverter(fn any) {
 	t := reflect.TypeOf(fn)
 	if !utils.IsConverter(t) {
 		panic(errors.New("converter is func(string)(type,error)"))
@@ -353,7 +354,7 @@ func Param(param BindParam) BindArg {
 // Bind binds properties to a value, the bind value can be primitive type,
 // map, slice, struct. When binding to struct, the tag 'value' indicates
 // which properties should be bind. The 'value' tags are defined by
-// value:"${a:=b|splitter}", 'a' is the key, 'b' is the default value,
+// value:"${a:=b}||splitter", 'a' is the key, 'b' is the default value,
 // 'splitter' is the Splitter's name when you want split string value
 // into []string value.
 func (p *Properties) Bind(i any, args ...BindArg) error {
@@ -365,7 +366,7 @@ func (p *Properties) Bind(i any, args ...BindArg) error {
 			v = e
 		default:
 			v = reflect.ValueOf(i)
-			if v.Kind() != reflect.Ptr {
+			if v.Kind() != reflect.Ptr || v.IsNil() {
 				return errors.New("i should be a ptr")
 			}
 			v = v.Elem()
