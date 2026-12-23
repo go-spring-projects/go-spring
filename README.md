@@ -213,7 +213,7 @@ gs.Provide(NewCache).On(
 )
 
 gs.Provide(NewMetrics).On(
-	cond.OnExpression(`val("metrics.port", "0") > 0 && hasBean("*http.Server")`),
+	cond.OnExpression(`val("metrics.port", "0") > 0 && hasBean("net/http/http.Server:")`),
 )
 ```
 
