@@ -14,8 +14,6 @@
  * limitations under the License.
  */
 
-//go:generate mockgen -build_flags="-mod=mod" -package=assert -source=assert.go -destination=assert_mock.go
-
 // Package assert provides some useful assertion methods.
 package assert
 

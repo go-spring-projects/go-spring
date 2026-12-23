@@ -14,8 +14,6 @@
  * limitations under the License.
  */
 
-//go:generate mockgen -build_flags="-mod=mod" -package=arg -source=arg.go -destination=arg_mock.go
-
 // Package arg provide a method arguments binding。
 package arg
 

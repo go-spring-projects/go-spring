@@ -22,17 +22,53 @@ import (
 	"testing"
 
 	"go-spring.dev/spring/gs/cond"
-	"go-spring.dev/spring/internal/utils"
 	"go-spring.dev/spring/internal/utils/assert"
-	"go.uber.org/mock/gomock"
 )
+
+type fakeContext struct {
+	bindFn    func(v reflect.Value, tag string) error
+	wireFn    func(v reflect.Value, tag string) error
+	matchesFn func(c cond.Condition) (bool, error)
+}
+
+func (f *fakeContext) Bind(v reflect.Value, tag string) error {
+	if f.bindFn != nil {
+		return f.bindFn(v, tag)
+	}
+	return errors.New("unexpected Bind call")
+}
+
+func (f *fakeContext) Wire(v reflect.Value, tag string) error {
+	if f.wireFn != nil {
+		return f.wireFn(v, tag)
+	}
+	return errors.New("unexpected Wire call")
+}
+
+func (f *fakeContext) Matches(c cond.Condition) (bool, error) {
+	if f.matchesFn != nil {
+		return f.matchesFn(c)
+	}
+	return false, errors.New("unexpected Matches call")
+}
+
+type fakeBeanDefinition struct {
+	id string
+}
+
+func (b *fakeBeanDefinition) Type() reflect.Type   { return nil }
+func (b *fakeBeanDefinition) Value() reflect.Value { return reflect.Value{} }
+func (b *fakeBeanDefinition) Interface() any       { return nil }
+func (b *fakeBeanDefinition) ID() string           { return b.id }
+func (b *fakeBeanDefinition) BeanName() string     { return b.id }
+func (b *fakeBeanDefinition) TypeName() string     { return b.id }
+func (b *fakeBeanDefinition) Created() bool        { return false }
+func (b *fakeBeanDefinition) Wired() bool          { return false }
 
 func TestBind(t *testing.T) {
 
 	t.Run("zero argument", func(t *testing.T) {
-		ctrl := gomock.NewController(t)
-		defer ctrl.Finish()
-		ctx := NewMockContext(ctrl)
+		ctx := &fakeContext{}
 		fn := func() {}
 		c, err := Bind(fn, []Arg{}, 1)
 		if err != nil {
@@ -46,9 +82,7 @@ func TestBind(t *testing.T) {
 	})
 
 	t.Run("one value argument", func(t *testing.T) {
-		ctrl := gomock.NewController(t)
-		defer ctrl.Finish()
-		ctx := NewMockContext(ctrl)
+		ctx := &fakeContext{}
 		expectInt := 0
 		fn := func(i int) {
 			expectInt = i
@@ -68,13 +102,13 @@ func TestBind(t *testing.T) {
 	})
 
 	t.Run("one ctx value argument", func(t *testing.T) {
-		ctrl := gomock.NewController(t)
-		defer ctrl.Finish()
-		ctx := NewMockContext(ctrl)
-		ctx.EXPECT().Bind(gomock.Any(), "${a.b.c}").DoAndReturn(func(v, tag any) error {
-			v.(reflect.Value).SetInt(3)
-			return nil
-		})
+		ctx := &fakeContext{
+			bindFn: func(v reflect.Value, tag string) error {
+				assert.Equal(t, tag, "${a.b.c}")
+				v.SetInt(3)
+				return nil
+			},
+		}
 		expectInt := 0
 		fn := func(i int) {
 			expectInt = i
@@ -97,13 +131,13 @@ func TestBind(t *testing.T) {
 		type st struct {
 			i int
 		}
-		ctrl := gomock.NewController(t)
-		defer ctrl.Finish()
-		ctx := NewMockContext(ctrl)
-		ctx.EXPECT().Wire(gomock.Any(), "a").DoAndReturn(func(v, tag any) error {
-			v.(reflect.Value).Set(reflect.ValueOf(&st{3}))
-			return nil
-		})
+		ctx := &fakeContext{
+			wireFn: func(v reflect.Value, tag string) error {
+				assert.Equal(t, tag, "a")
+				v.Set(reflect.ValueOf(&st{3}))
+				return nil
+			},
+		}
 		expectInt := 0
 		fn := func(v *st) {
 			expectInt = v.i
@@ -126,13 +160,13 @@ func TestBind(t *testing.T) {
 		type st struct {
 			i int
 		}
-		ctrl := gomock.NewController(t)
-		defer ctrl.Finish()
-		ctx := NewMockContext(ctrl)
-		ctx.EXPECT().Wire(gomock.Any(), "").DoAndReturn(func(v, tag any) error {
-			v.(reflect.Value).Set(reflect.ValueOf(&st{3}))
-			return nil
-		})
+		ctx := &fakeContext{
+			wireFn: func(v reflect.Value, tag string) error {
+				assert.Equal(t, tag, "")
+				v.Set(reflect.ValueOf(&st{3}))
+				return nil
+			},
+		}
 		expectInt := 0
 		fn := func(v *st) {
 			expectInt = v.i
@@ -150,20 +184,16 @@ func TestBind(t *testing.T) {
 	})
 
 	t.Run("one ctx matches", func(t *testing.T) {
-		ctrl := gomock.NewController(t)
-		defer ctrl.Finish()
-		ctx := NewMockContext(ctrl)
-		ctx.EXPECT().Matches(gomock.Any()).Return(true, nil)
-
+		ctx := &fakeContext{
+			matchesFn: func(c cond.Condition) (bool, error) { return true, nil },
+		}
 		ok, err := ctx.Matches(cond.OK())
 		assert.Nil(t, err)
 		assert.True(t, ok)
 	})
 
 	t.Run("bind args", func(t *testing.T) {
-		ctrl := gomock.NewController(t)
-		defer ctrl.Finish()
-		ctx := NewMockContext(ctrl)
+		ctx := &fakeContext{}
 
 		var expectValues = []any{
 			0, 1, 2, 3, 4, 5, 6, nil,
@@ -171,14 +201,7 @@ func TestBind(t *testing.T) {
 
 		var gotValues []any
 		fn := func(r0 int, r1 int, r2 int, r3 int, r4 int, r5 int, r6 int, nilPtr *int) {
-			gotValues = append(gotValues, r0)
-			gotValues = append(gotValues, r1)
-			gotValues = append(gotValues, r2)
-			gotValues = append(gotValues, r3)
-			gotValues = append(gotValues, r4)
-			gotValues = append(gotValues, r5)
-			gotValues = append(gotValues, r6)
-			gotValues = append(gotValues, nil)
+			gotValues = append(gotValues, r0, r1, r2, r3, r4, r5, r6, nil)
 		}
 
 		c, err := Bind(fn, []Arg{
@@ -200,15 +223,10 @@ func TestBind(t *testing.T) {
 
 		assert.Equal(t, len(values), 0)
 		assert.Equal(t, gotValues, expectValues)
-
-		// mark coverage
-		NewMockArg(ctrl).EXPECT()
 	})
 
 	t.Run("bind options", func(t *testing.T) {
-		ctrl := gomock.NewController(t)
-		defer ctrl.Finish()
-		ctx := NewMockContext(ctrl)
+		ctx := &fakeContext{}
 
 		type options struct {
 			name string
@@ -248,22 +266,20 @@ func TestBind(t *testing.T) {
 		assert.Equal(t, len(values), 0)
 		assert.Equal(t, gotOpts.name, "spring")
 		assert.Equal(t, gotOpts.age, 18)
-
 	})
 
 	t.Run("option with condition and Provide and Parent and errors", func(t *testing.T) {
-		ctrl := gomock.NewController(t)
-		defer ctrl.Finish()
-		ctx := NewMockContext(ctrl)
-
 		var got []string
 		optFn := func(opts ...string) { got = append(got, opts...) }
 		makeOpt := func(s string) string { return s }
 
 		c1 := cond.OnProperty("on")
 		c2 := cond.OnProperty("off")
-		ctx.EXPECT().Matches(c1).Return(true, nil)
-		ctx.EXPECT().Matches(c2).Return(false, nil)
+		ctx := &fakeContext{
+			matchesFn: func(c cond.Condition) (bool, error) {
+				return c == c1, nil
+			},
+		}
 
 		cb, err := Bind(optFn, []Arg{
 			Option(makeOpt, Value("on")).On(c1),
@@ -362,12 +378,12 @@ func TestBind(t *testing.T) {
 		assert.Error(t, err, "no result returned")
 
 		// BeanDefinition arg, default type selector arg, Parent() with BeanDefinition & non-bean receiver
-		mockBD := utils.NewMockBeanDefinition(ctrl)
-		mockBD.EXPECT().ID().Return("svc:primary")
-		ctx.EXPECT().Wire(gomock.Any(), "svc:primary").DoAndReturn(func(v reflect.Value, tag string) error {
+		mockBD := &fakeBeanDefinition{id: "svc:primary"}
+		ctx.wireFn = func(v reflect.Value, tag string) error {
+			assert.Equal(t, tag, "svc:primary")
 			v.Set(reflect.ValueOf(&svc{}))
 			return nil
-		})
+		}
 		cbBD, err := Bind(func(s *svc) {}, []Arg{mockBD}, 1)
 		assert.Nil(t, err)
 		parentBD, ok := cbBD.Parent()
@@ -382,14 +398,19 @@ func TestBind(t *testing.T) {
 		assert.False(t, ok)
 
 		// Default type selector arg (non-string, non-BD) and Wire error
-		ctx.EXPECT().Wire(gomock.Any(), gomock.Any()).Return(errors.New("wire failed"))
+		ctx.wireFn = func(v reflect.Value, tag string) error {
+			return errors.New("wire failed")
+		}
 		cbWireErr, err := Bind(func(s *svc) {}, []Arg{(*svc)(nil)}, 1)
 		assert.Nil(t, err)
 		_, err = cbWireErr.Call(ctx)
 		assert.Error(t, err, "wire failed")
 
 		// Empty tag on value type defaults to "${}" and Bind error propagation
-		ctx.EXPECT().Bind(gomock.Any(), "${}").Return(errors.New("bind failed"))
+		ctx.bindFn = func(v reflect.Value, tag string) error {
+			assert.Equal(t, tag, "${}")
+			return errors.New("bind failed")
+		}
 		cbBindErr, err := Bind(func(v int) {}, nil, 1)
 		assert.Nil(t, err)
 		_, err = cbBindErr.Call(ctx)
@@ -409,14 +430,19 @@ func TestBind(t *testing.T) {
 		assert.Error(t, err, "fn should be func type")
 
 		cErr := cond.OnProperty("err")
-		ctx.EXPECT().Matches(cErr).Return(false, errors.New("cond err"))
+		ctx.matchesFn = func(c cond.Condition) (bool, error) {
+			return false, errors.New("cond err")
+		}
 		cbOptCondErr, err := Bind(optFn, []Arg{Option(makeOpt, Value("x")).On(cErr)}, 1)
 		assert.Nil(t, err)
 		_, err = cbOptCondErr.Call(ctx)
 		assert.Error(t, err, "cond err")
 
 		optErrMaker := func(s string) string { return s }
-		ctx.EXPECT().Bind(gomock.Any(), "${bad}").Return(errors.New("opt bind err"))
+		ctx.bindFn = func(v reflect.Value, tag string) error {
+			assert.Equal(t, tag, "${bad}")
+			return errors.New("opt bind err")
+		}
 		cbOptCallErr, err := Bind(optFn, []Arg{Option(optErrMaker, "${bad}")}, 1)
 		assert.Nil(t, err)
 		_, err = cbOptCallErr.Call(ctx)

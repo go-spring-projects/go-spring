@@ -14,8 +14,6 @@
  * limitations under the License.
  */
 
-//go:generate mockgen -build_flags="-mod=mod" -package=utils -source=type.go -destination=type_mock.go
-
 package utils
 
 import (

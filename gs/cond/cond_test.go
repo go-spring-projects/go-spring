@@ -22,121 +22,105 @@ import (
 	"reflect"
 	"testing"
 
-	"go-spring.dev/spring/internal/utils"
+	"go-spring.dev/spring/conf"
 	"go-spring.dev/spring/internal/utils/assert"
-	"go.uber.org/mock/gomock"
 )
 
+type fakeBeanDef struct {
+	id string
+}
+
+func (b *fakeBeanDef) Type() reflect.Type   { return nil }
+func (b *fakeBeanDef) Value() reflect.Value { return reflect.Value{} }
+func (b *fakeBeanDef) Interface() any       { return nil }
+func (b *fakeBeanDef) ID() string           { return b.id }
+func (b *fakeBeanDef) BeanName() string     { return b.id }
+func (b *fakeBeanDef) TypeName() string     { return b.id }
+func (b *fakeBeanDef) Created() bool        { return false }
+func (b *fakeBeanDef) Wired() bool          { return false }
+
+type fakeCondCtx struct {
+	props  map[string]string
+	beans  map[BeanSelector][]BeanDefinition
+	findFn func(selector BeanSelector) ([]BeanDefinition, error)
+}
+
+func (c *fakeCondCtx) Has(key string) bool {
+	_, ok := c.props[key]
+	return ok
+}
+
+func (c *fakeCondCtx) Prop(key string, opts ...conf.GetOption) string {
+	return c.props[key]
+}
+
+func (c *fakeCondCtx) Find(selector BeanSelector) ([]BeanDefinition, error) {
+	if c.findFn != nil {
+		return c.findFn(selector)
+	}
+	return c.beans[selector], nil
+}
+
 func TestOK(t *testing.T) {
-	ctrl := gomock.NewController(t)
-	defer ctrl.Finish()
-	ctx := NewMockContext(ctrl)
-	ok, err := OK().Matches(ctx)
+	ok, err := OK().Matches(&fakeCondCtx{})
 	assert.Nil(t, err)
 	assert.True(t, ok)
 }
 
 func TestNot(t *testing.T) {
-	ctrl := gomock.NewController(t)
-	defer ctrl.Finish()
-	ctx := NewMockContext(ctrl)
-	ok, err := Not(OK()).Matches(ctx)
+	ok, err := Not(OK()).Matches(&fakeCondCtx{})
 	assert.Nil(t, err)
 	assert.False(t, ok)
 }
 
 func TestOnProperty(t *testing.T) {
 	t.Run("no property & no HavingValue & no MatchIfMissing", func(t *testing.T) {
-		ctrl := gomock.NewController(t)
-		defer ctrl.Finish()
-		ctx := NewMockContext(ctrl)
-		ctx.EXPECT().Has("a").Return(false)
-		ok, err := OnProperty("a").Matches(ctx)
+		ok, err := OnProperty("a").Matches(&fakeCondCtx{})
 		assert.Nil(t, err)
 		assert.False(t, ok)
 	})
 	t.Run("has property & no HavingValue & no MatchIfMissing", func(t *testing.T) {
-		ctrl := gomock.NewController(t)
-		defer ctrl.Finish()
-		ctx := NewMockContext(ctrl)
-		ctx.EXPECT().Has("a").Return(true)
-		ok, err := OnProperty("a").Matches(ctx)
+		ok, err := OnProperty("a").Matches(&fakeCondCtx{props: map[string]string{"a": ""}})
 		assert.Nil(t, err)
 		assert.True(t, ok)
 	})
 	t.Run("no property & has HavingValue & no MatchIfMissing", func(t *testing.T) {
-		ctrl := gomock.NewController(t)
-		defer ctrl.Finish()
-		ctx := NewMockContext(ctrl)
-		ctx.EXPECT().Has("a").Return(false)
-		ok, err := OnProperty("a", HavingValue("a")).Matches(ctx)
+		ok, err := OnProperty("a", HavingValue("a")).Matches(&fakeCondCtx{})
 		assert.Nil(t, err)
 		assert.False(t, ok)
 	})
 	t.Run("diff property & has HavingValue & no MatchIfMissing", func(t *testing.T) {
-		ctrl := gomock.NewController(t)
-		defer ctrl.Finish()
-		ctx := NewMockContext(ctrl)
-		ctx.EXPECT().Has("a").Return(true)
-		ctx.EXPECT().Prop("a").Return("b")
-		ok, err := OnProperty("a", HavingValue("a")).Matches(ctx)
+		ok, err := OnProperty("a", HavingValue("a")).Matches(&fakeCondCtx{props: map[string]string{"a": "b"}})
 		assert.Nil(t, err)
 		assert.False(t, ok)
 	})
 	t.Run("same property & has HavingValue & no MatchIfMissing", func(t *testing.T) {
-		ctrl := gomock.NewController(t)
-		defer ctrl.Finish()
-		ctx := NewMockContext(ctrl)
-		ctx.EXPECT().Has("a").Return(true)
-		ctx.EXPECT().Prop("a").Return("a")
-		ok, err := OnProperty("a", HavingValue("a")).Matches(ctx)
+		ok, err := OnProperty("a", HavingValue("a")).Matches(&fakeCondCtx{props: map[string]string{"a": "a"}})
 		assert.Nil(t, err)
 		assert.True(t, ok)
 	})
 	t.Run("no property & no HavingValue & has MatchIfMissing", func(t *testing.T) {
-		ctrl := gomock.NewController(t)
-		defer ctrl.Finish()
-		ctx := NewMockContext(ctrl)
-		ctx.EXPECT().Has("a").Return(false)
-		ok, err := OnProperty("a", MatchIfMissing()).Matches(ctx)
+		ok, err := OnProperty("a", MatchIfMissing()).Matches(&fakeCondCtx{})
 		assert.Nil(t, err)
 		assert.True(t, ok)
 	})
 	t.Run("has property & no HavingValue & has MatchIfMissing", func(t *testing.T) {
-		ctrl := gomock.NewController(t)
-		defer ctrl.Finish()
-		ctx := NewMockContext(ctrl)
-		ctx.EXPECT().Has("a").Return(true)
-		ok, err := OnProperty("a", MatchIfMissing()).Matches(ctx)
+		ok, err := OnProperty("a", MatchIfMissing()).Matches(&fakeCondCtx{props: map[string]string{"a": ""}})
 		assert.Nil(t, err)
 		assert.True(t, ok)
 	})
 	t.Run("no property & has HavingValue & has MatchIfMissing", func(t *testing.T) {
-		ctrl := gomock.NewController(t)
-		defer ctrl.Finish()
-		ctx := NewMockContext(ctrl)
-		ctx.EXPECT().Has("a").Return(false)
-		ok, err := OnProperty("a", HavingValue("a"), MatchIfMissing()).Matches(ctx)
+		ok, err := OnProperty("a", HavingValue("a"), MatchIfMissing()).Matches(&fakeCondCtx{})
 		assert.Nil(t, err)
 		assert.True(t, ok)
 	})
 	t.Run("diff property & has HavingValue & has MatchIfMissing", func(t *testing.T) {
-		ctrl := gomock.NewController(t)
-		defer ctrl.Finish()
-		ctx := NewMockContext(ctrl)
-		ctx.EXPECT().Has("a").Return(true)
-		ctx.EXPECT().Prop("a").Return("b")
-		ok, err := OnProperty("a", HavingValue("a"), MatchIfMissing()).Matches(ctx)
+		ok, err := OnProperty("a", HavingValue("a"), MatchIfMissing()).Matches(&fakeCondCtx{props: map[string]string{"a": "b"}})
 		assert.Nil(t, err)
 		assert.False(t, ok)
 	})
 	t.Run("same property & has HavingValue & has MatchIfMissing", func(t *testing.T) {
-		ctrl := gomock.NewController(t)
-		defer ctrl.Finish()
-		ctx := NewMockContext(ctrl)
-		ctx.EXPECT().Has("a").Return(true)
-		ctx.EXPECT().Prop("a").Return("a")
-		ok, err := OnProperty("a", HavingValue("a"), MatchIfMissing()).Matches(ctx)
+		ok, err := OnProperty("a", HavingValue("a"), MatchIfMissing()).Matches(&fakeCondCtx{props: map[string]string{"a": "a"}})
 		assert.Nil(t, err)
 		assert.True(t, ok)
 	})
@@ -146,71 +130,31 @@ func TestOnProperty(t *testing.T) {
 			expression   string
 			expectResult bool
 		}{
-			{
-				"a",
-				"go:$==\"a\"",
-				true,
-			},
-			{
-				"a",
-				"go:$==\"b\"",
-				false,
-			},
-			{
-				"3",
-				"go:$==3",
-				true,
-			},
-			{
-				"3",
-				"go:$==4",
-				false,
-			},
-			{
-				"3",
-				"go:$>1&&$<5",
-				true,
-			},
-			{
-				"false",
-				"go:$",
-				false,
-			},
-			{
-				"false",
-				"go:!$",
-				true,
-			},
+			{"a", "go:$==\"a\"", true},
+			{"a", "go:$==\"b\"", false},
+			{"3", "go:$==3", true},
+			{"3", "go:$==4", false},
+			{"3", "go:$>1&&$<5", true},
+			{"false", "go:$", false},
+			{"false", "go:!$", true},
 		}
-		for _, testcase := range testcases {
-			ctrl := gomock.NewController(t)
-			ctx := NewMockContext(ctrl)
-			ctx.EXPECT().Has("a").Return(true)
-			ctx.EXPECT().Prop("a").Return(testcase.propValue)
-			ok, err := OnProperty("a", HavingValue(testcase.expression)).Matches(ctx)
+		for _, tc := range testcases {
+			ctx := &fakeCondCtx{props: map[string]string{"a": tc.propValue}}
+			ok, err := OnProperty("a", HavingValue(tc.expression)).Matches(ctx)
 			assert.Nil(t, err)
-			assert.Equal(t, ok, testcase.expectResult)
-			ctrl.Finish()
+			assert.Equal(t, ok, tc.expectResult)
 		}
 	})
 }
 
 func TestOnMissingProperty(t *testing.T) {
 	t.Run("no property", func(t *testing.T) {
-		ctrl := gomock.NewController(t)
-		defer ctrl.Finish()
-		ctx := NewMockContext(ctrl)
-		ctx.EXPECT().Has("a").Return(false)
-		ok, err := OnMissingProperty("a").Matches(ctx)
+		ok, err := OnMissingProperty("a").Matches(&fakeCondCtx{})
 		assert.Nil(t, err)
 		assert.True(t, ok)
 	})
 	t.Run("has property", func(t *testing.T) {
-		ctrl := gomock.NewController(t)
-		defer ctrl.Finish()
-		ctx := NewMockContext(ctrl)
-		ctx.EXPECT().Has("a").Return(true)
-		ok, err := OnMissingProperty("a").Matches(ctx)
+		ok, err := OnMissingProperty("a").Matches(&fakeCondCtx{props: map[string]string{"a": "1"}})
 		assert.Nil(t, err)
 		assert.False(t, ok)
 	})
@@ -218,42 +162,24 @@ func TestOnMissingProperty(t *testing.T) {
 
 func TestOnBean(t *testing.T) {
 	t.Run("return error", func(t *testing.T) {
-		ctrl := gomock.NewController(t)
-		defer ctrl.Finish()
-		ctx := NewMockContext(ctrl)
-		ctx.EXPECT().Find("a").Return(nil, errors.New("error"))
+		ctx := &fakeCondCtx{findFn: func(BeanSelector) ([]BeanDefinition, error) { return nil, errors.New("error") }}
 		ok, err := OnBean("a").Matches(ctx)
 		assert.Error(t, err, "error")
 		assert.False(t, ok)
 	})
 	t.Run("no bean", func(t *testing.T) {
-		ctrl := gomock.NewController(t)
-		defer ctrl.Finish()
-		ctx := NewMockContext(ctrl)
-		ctx.EXPECT().Find("a").Return(nil, nil)
-		ok, err := OnBean("a").Matches(ctx)
+		ok, err := OnBean("a").Matches(&fakeCondCtx{})
 		assert.Nil(t, err)
 		assert.False(t, ok)
 	})
 	t.Run("one bean", func(t *testing.T) {
-		ctrl := gomock.NewController(t)
-		defer ctrl.Finish()
-		ctx := NewMockContext(ctrl)
-		ctx.EXPECT().Find("a").Return([]BeanDefinition{
-			utils.NewMockBeanDefinition(nil),
-		}, nil)
+		ctx := &fakeCondCtx{beans: map[BeanSelector][]BeanDefinition{"a": {&fakeBeanDef{id: "a"}}}}
 		ok, err := OnBean("a").Matches(ctx)
 		assert.Nil(t, err)
 		assert.True(t, ok)
 	})
 	t.Run("more than one beans", func(t *testing.T) {
-		ctrl := gomock.NewController(t)
-		defer ctrl.Finish()
-		ctx := NewMockContext(ctrl)
-		ctx.EXPECT().Find("a").Return([]BeanDefinition{
-			utils.NewMockBeanDefinition(nil),
-			utils.NewMockBeanDefinition(nil),
-		}, nil)
+		ctx := &fakeCondCtx{beans: map[BeanSelector][]BeanDefinition{"a": {&fakeBeanDef{id: "a1"}, &fakeBeanDef{id: "a2"}}}}
 		ok, err := OnBean("a").Matches(ctx)
 		assert.Nil(t, err)
 		assert.True(t, ok)
@@ -262,42 +188,24 @@ func TestOnBean(t *testing.T) {
 
 func TestOnMissingBean(t *testing.T) {
 	t.Run("return error", func(t *testing.T) {
-		ctrl := gomock.NewController(t)
-		defer ctrl.Finish()
-		ctx := NewMockContext(ctrl)
-		ctx.EXPECT().Find("a").Return(nil, errors.New("error"))
+		ctx := &fakeCondCtx{findFn: func(BeanSelector) ([]BeanDefinition, error) { return nil, errors.New("error") }}
 		ok, err := OnMissingBean("a").Matches(ctx)
 		assert.Error(t, err, "error")
 		assert.False(t, ok)
 	})
 	t.Run("no bean", func(t *testing.T) {
-		ctrl := gomock.NewController(t)
-		defer ctrl.Finish()
-		ctx := NewMockContext(ctrl)
-		ctx.EXPECT().Find("a").Return(nil, nil)
-		ok, err := OnMissingBean("a").Matches(ctx)
+		ok, err := OnMissingBean("a").Matches(&fakeCondCtx{})
 		assert.Nil(t, err)
 		assert.True(t, ok)
 	})
 	t.Run("one bean", func(t *testing.T) {
-		ctrl := gomock.NewController(t)
-		defer ctrl.Finish()
-		ctx := NewMockContext(ctrl)
-		ctx.EXPECT().Find("a").Return([]BeanDefinition{
-			utils.NewMockBeanDefinition(nil),
-		}, nil)
+		ctx := &fakeCondCtx{beans: map[BeanSelector][]BeanDefinition{"a": {&fakeBeanDef{id: "a"}}}}
 		ok, err := OnMissingBean("a").Matches(ctx)
 		assert.Nil(t, err)
 		assert.False(t, ok)
 	})
 	t.Run("more than one beans", func(t *testing.T) {
-		ctrl := gomock.NewController(t)
-		defer ctrl.Finish()
-		ctx := NewMockContext(ctrl)
-		ctx.EXPECT().Find("a").Return([]BeanDefinition{
-			utils.NewMockBeanDefinition(nil),
-			utils.NewMockBeanDefinition(nil),
-		}, nil)
+		ctx := &fakeCondCtx{beans: map[BeanSelector][]BeanDefinition{"a": {&fakeBeanDef{id: "a1"}, &fakeBeanDef{id: "a2"}}}}
 		ok, err := OnMissingBean("a").Matches(ctx)
 		assert.Nil(t, err)
 		assert.False(t, ok)
@@ -306,42 +214,24 @@ func TestOnMissingBean(t *testing.T) {
 
 func TestOnSingleBean(t *testing.T) {
 	t.Run("return error", func(t *testing.T) {
-		ctrl := gomock.NewController(t)
-		defer ctrl.Finish()
-		ctx := NewMockContext(ctrl)
-		ctx.EXPECT().Find("a").Return(nil, errors.New("error"))
+		ctx := &fakeCondCtx{findFn: func(BeanSelector) ([]BeanDefinition, error) { return nil, errors.New("error") }}
 		ok, err := OnSingleBean("a").Matches(ctx)
 		assert.Error(t, err, "error")
 		assert.False(t, ok)
 	})
 	t.Run("no bean", func(t *testing.T) {
-		ctrl := gomock.NewController(t)
-		defer ctrl.Finish()
-		ctx := NewMockContext(ctrl)
-		ctx.EXPECT().Find("a").Return(nil, nil)
-		ok, err := OnSingleBean("a").Matches(ctx)
+		ok, err := OnSingleBean("a").Matches(&fakeCondCtx{})
 		assert.Nil(t, err)
 		assert.False(t, ok)
 	})
 	t.Run("one bean", func(t *testing.T) {
-		ctrl := gomock.NewController(t)
-		defer ctrl.Finish()
-		ctx := NewMockContext(ctrl)
-		ctx.EXPECT().Find("a").Return([]BeanDefinition{
-			utils.NewMockBeanDefinition(nil),
-		}, nil)
+		ctx := &fakeCondCtx{beans: map[BeanSelector][]BeanDefinition{"a": {&fakeBeanDef{id: "a"}}}}
 		ok, err := OnSingleBean("a").Matches(ctx)
 		assert.Nil(t, err)
 		assert.True(t, ok)
 	})
 	t.Run("more than one beans", func(t *testing.T) {
-		ctrl := gomock.NewController(t)
-		defer ctrl.Finish()
-		ctx := NewMockContext(ctrl)
-		ctx.EXPECT().Find("a").Return([]BeanDefinition{
-			utils.NewMockBeanDefinition(nil),
-			utils.NewMockBeanDefinition(nil),
-		}, nil)
+		ctx := &fakeCondCtx{beans: map[BeanSelector][]BeanDefinition{"a": {&fakeBeanDef{id: "a1"}, &fakeBeanDef{id: "a2"}}}}
 		ok, err := OnSingleBean("a").Matches(ctx)
 		assert.Nil(t, err)
 		assert.False(t, ok)
@@ -350,23 +240,22 @@ func TestOnSingleBean(t *testing.T) {
 
 func TestOnExpression(t *testing.T) {
 	t.Run("empty expression", func(t *testing.T) {
-		ctrl := gomock.NewController(t)
-		defer ctrl.Finish()
-		ctx := NewMockContext(ctrl)
-		ok, err := OnExpression("   ").Matches(ctx)
+		ok, err := OnExpression("   ").Matches(&fakeCondCtx{})
 		assert.Error(t, err, "empty expression")
 		assert.False(t, ok)
 	})
 
 	t.Run("prop, val and has helpers", func(t *testing.T) {
-		ctrl := gomock.NewController(t)
-		defer ctrl.Finish()
-		ctx := NewMockContext(ctrl)
-		ctx.EXPECT().Has("env").Return(true).AnyTimes()
-		ctx.EXPECT().Prop("env").Return("prod").AnyTimes()
-		ctx.EXPECT().Has("port").Return(true).AnyTimes()
-		ctx.EXPECT().Prop("port").Return("8080").AnyTimes()
-		ctx.EXPECT().Has("missing").Return(false).AnyTimes()
+		ctx := &fakeCondCtx{
+			props: map[string]string{
+				"env":      "prod",
+				"port":     "8080",
+				"replicas": "1",
+				"retry":    "0",
+				"code":     "t",
+				"flag":     "true",
+			},
+		}
 
 		ok, err := OnExpression(`has("env") && prop("env") == "prod" && val("port") >= 8080 && prop("missing", "def") == "def"`).Matches(ctx)
 		assert.Nil(t, err)
@@ -377,92 +266,64 @@ func TestOnExpression(t *testing.T) {
 		assert.False(t, ok)
 
 		// "0", "1", "t", "f" must NOT be misparsed as bool
-		ctx.EXPECT().Has("replicas").Return(true).AnyTimes()
-		ctx.EXPECT().Prop("replicas").Return("1").AnyTimes()
-		ctx.EXPECT().Has("retry").Return(true).AnyTimes()
-		ctx.EXPECT().Prop("retry").Return("0").AnyTimes()
-		ctx.EXPECT().Has("code").Return(true).AnyTimes()
-		ctx.EXPECT().Prop("code").Return("t").AnyTimes()
-		ctx.EXPECT().Has("flag").Return(true).AnyTimes()
-		ctx.EXPECT().Prop("flag").Return("true").AnyTimes()
-
 		ok, err = OnExpression(`val("replicas") >= 1 && val("retry") == 0 && val("code") == "t" && val("flag") == true`).Matches(ctx)
 		assert.Nil(t, err)
 		assert.True(t, ok)
 	})
 
 	t.Run("hasBean helper and find error", func(t *testing.T) {
-		ctrl := gomock.NewController(t)
-		defer ctrl.Finish()
-		ctx := NewMockContext(ctrl)
-		ctx.EXPECT().Find("svc").Return([]BeanDefinition{utils.NewMockBeanDefinition(nil)}, nil)
+		ctx := &fakeCondCtx{
+			findFn: func(sel BeanSelector) ([]BeanDefinition, error) {
+				if sel == "svc" {
+					return []BeanDefinition{&fakeBeanDef{id: "svc"}}, nil
+				}
+				return nil, errors.New("find err")
+			},
+		}
 		ok, err := OnExpression(`hasBean("svc")`).Matches(ctx)
 		assert.Nil(t, err)
 		assert.True(t, ok)
 
-		ctx.EXPECT().Find("broken").Return(nil, errors.New("find err"))
 		ok, err = OnExpression(`hasBean("broken")`).Matches(ctx)
 		assert.Error(t, err, "find err")
 		assert.False(t, ok)
 	})
 
 	t.Run("non-bool expression", func(t *testing.T) {
-		ctrl := gomock.NewController(t)
-		defer ctrl.Finish()
-		ctx := NewMockContext(ctrl)
-		ok, err := OnExpression(`1 + 2`).Matches(ctx)
+		ok, err := OnExpression(`1 + 2`).Matches(&fakeCondCtx{})
 		assert.Error(t, err, "doesn't return bool")
 		assert.False(t, ok)
 	})
 }
 
 func TestOnMatches(t *testing.T) {
-	ctrl := gomock.NewController(t)
-	defer ctrl.Finish()
-	ctx := NewMockContext(ctrl)
 	ok, err := OnMatches(func(ctx Context) (bool, error) {
 		return false, nil
-	}).Matches(ctx)
+	}).Matches(&fakeCondCtx{})
 	assert.Nil(t, err)
 	assert.False(t, ok)
 }
 
 func TestOnProfile(t *testing.T) {
 	t.Run("no property", func(t *testing.T) {
-		ctrl := gomock.NewController(t)
-		defer ctrl.Finish()
-		ctx := NewMockContext(ctrl)
-		ctx.EXPECT().Has("spring.config.profiles").Return(false)
-		ok, err := OnProfile("test").Matches(ctx)
+		ok, err := OnProfile("test").Matches(&fakeCondCtx{})
 		assert.Nil(t, err)
 		assert.False(t, ok)
 	})
 	t.Run("diff property", func(t *testing.T) {
-		ctrl := gomock.NewController(t)
-		defer ctrl.Finish()
-		ctx := NewMockContext(ctrl)
-		ctx.EXPECT().Has("spring.config.profiles").Return(true)
-		ctx.EXPECT().Prop("spring.config.profiles").Return("dev")
+		ctx := &fakeCondCtx{props: map[string]string{"spring.config.profiles": "dev"}}
 		ok, err := OnProfile("test").Matches(ctx)
 		assert.Nil(t, err)
 		assert.False(t, ok)
 	})
 	t.Run("same property", func(t *testing.T) {
-		ctrl := gomock.NewController(t)
-		defer ctrl.Finish()
-		ctx := NewMockContext(ctrl)
-		ctx.EXPECT().Has("spring.config.profiles").Return(true)
-		ctx.EXPECT().Prop("spring.config.profiles").Return("test")
+		ctx := &fakeCondCtx{props: map[string]string{"spring.config.profiles": "test"}}
 		ok, err := OnProfile("test").Matches(ctx)
 		assert.Nil(t, err)
 		assert.True(t, ok)
 	})
 	t.Run("multi profiles and array profiles and empty token", func(t *testing.T) {
-		ctrl := gomock.NewController(t)
-		defer ctrl.Finish()
-		ctx := NewMockContext(ctrl)
-		ctx.EXPECT().Has("spring.config.profiles").Return(true).Times(2)
-		ctx.EXPECT().Prop("spring.config.profiles").Return("dev, test , prod,").Times(2)
+		ctx := &fakeCondCtx{props: map[string]string{"spring.config.profiles": "dev, test , prod,"}}
 		ok, err := OnProfile("test").Matches(ctx)
 		assert.Nil(t, err)
 		assert.True(t, ok)
@@ -477,13 +338,13 @@ func TestOnProfile(t *testing.T) {
 		assert.False(t, ok)
 
 		// YAML/TOML array form spring.config.profiles[0], [1]
-		ctx2 := NewMockContext(ctrl)
-		ctx2.EXPECT().Has("spring.config.profiles").Return(true)
-		ctx2.EXPECT().Prop("spring.config.profiles").Return("")
-		ctx2.EXPECT().Has("spring.config.profiles[0]").Return(true)
-		ctx2.EXPECT().Prop("spring.config.profiles[0]").Return("dev")
-		ctx2.EXPECT().Has("spring.config.profiles[1]").Return(true)
-		ctx2.EXPECT().Prop("spring.config.profiles[1]").Return("local")
+		ctx2 := &fakeCondCtx{
+			props: map[string]string{
+				"spring.config.profiles":    "",
+				"spring.config.profiles[0]": "dev",
+				"spring.config.profiles[1]": "local",
+			},
+		}
 		ok, err = OnProfile("local").Matches(ctx2)
 		assert.Nil(t, err)
 		assert.True(t, ok)
@@ -491,34 +352,23 @@ func TestOnProfile(t *testing.T) {
 }
 
 func TestConditional(t *testing.T) {
+	ctx := &fakeCondCtx{}
 	t.Run("ok && ", func(t *testing.T) {
-		ctrl := gomock.NewController(t)
-		defer ctrl.Finish()
-		ctx := NewMockContext(ctrl)
 		ok, err := On(OK()).And().Matches(ctx)
 		assert.Error(t, err, "no condition in last node")
 		assert.False(t, ok)
 	})
 	t.Run("ok && !ok", func(t *testing.T) {
-		ctrl := gomock.NewController(t)
-		defer ctrl.Finish()
-		ctx := NewMockContext(ctrl)
 		ok, err := On(OK()).And().On(Not(OK())).Matches(ctx)
 		assert.Nil(t, err)
 		assert.False(t, ok)
 	})
 	t.Run("ok || ", func(t *testing.T) {
-		ctrl := gomock.NewController(t)
-		defer ctrl.Finish()
-		ctx := NewMockContext(ctrl)
 		ok, err := On(OK()).Or().Matches(ctx)
 		assert.Error(t, err, "no condition in last node")
 		assert.False(t, ok)
 	})
 	t.Run("ok || !ok", func(t *testing.T) {
-		ctrl := gomock.NewController(t)
-		defer ctrl.Finish()
-		ctx := NewMockContext(ctrl)
 		ok, err := On(OK()).Or().On(Not(OK())).Matches(ctx)
 		assert.Nil(t, err)
 		assert.True(t, ok)
@@ -526,43 +376,28 @@ func TestConditional(t *testing.T) {
 }
 
 func TestGroup(t *testing.T) {
+	ctx := &fakeCondCtx{}
 	t.Run("ok && ", func(t *testing.T) {
-		ctrl := gomock.NewController(t)
-		defer ctrl.Finish()
-		ctx := NewMockContext(ctrl)
 		ok, err := Group(And, OK()).Matches(ctx)
 		assert.Nil(t, err)
 		assert.True(t, ok)
 	})
 	t.Run("ok && !ok", func(t *testing.T) {
-		ctrl := gomock.NewController(t)
-		defer ctrl.Finish()
-		ctx := NewMockContext(ctrl)
 		ok, err := Group(And, OK(), Not(OK())).Matches(ctx)
 		assert.Nil(t, err)
 		assert.False(t, ok)
 	})
 	t.Run("ok || ", func(t *testing.T) {
-		ctrl := gomock.NewController(t)
-		defer ctrl.Finish()
-		ctx := NewMockContext(ctrl)
 		ok, err := Group(Or, OK()).Matches(ctx)
 		assert.Nil(t, err)
 		assert.True(t, ok)
 	})
 	t.Run("ok || !ok", func(t *testing.T) {
-		ctrl := gomock.NewController(t)
-		defer ctrl.Finish()
-		ctx := NewMockContext(ctrl)
 		ok, err := Group(Or, OK(), Not(OK())).Matches(ctx)
 		assert.Nil(t, err)
 		assert.True(t, ok)
 	})
 	t.Run("none and edge cases", func(t *testing.T) {
-		ctrl := gomock.NewController(t)
-		defer ctrl.Finish()
-		ctx := NewMockContext(ctrl)
-
 		ok, err := Group(None, Not(OK()), Not(OK())).Matches(ctx)
 		assert.Nil(t, err)
 		assert.True(t, ok)
@@ -580,38 +415,30 @@ func TestGroup(t *testing.T) {
 		assert.False(t, ok)
 
 		// OnProperty non-bool go expression error, compile error, runtime error, uint64 & float64 parsing
-		ctx.EXPECT().Has("a").Return(true).AnyTimes()
-		ctx.EXPECT().Prop("a").Return("3").Times(1)
-		ok, err = OnProperty("a", HavingValue("go:$+1")).Matches(ctx)
+		ok, err = OnProperty("a", HavingValue("go:$+1")).Matches(&fakeCondCtx{props: map[string]string{"a": "3"}})
 		assert.Error(t, err, "doesn't return bool")
 		assert.False(t, ok)
 
-		ctx.EXPECT().Prop("a").Return("3").Times(1)
-		ok, err = OnProperty("a", HavingValue("go:invalid === expr")).Matches(ctx)
+		ok, err = OnProperty("a", HavingValue("go:invalid === expr")).Matches(&fakeCondCtx{props: map[string]string{"a": "3"}})
 		assert.NotNil(t, err)
 		assert.False(t, ok)
 
-		ctx.EXPECT().Prop("a").Return("abc").Times(1)
-		ok, err = OnProperty("a", HavingValue("go:$<3")).Matches(ctx)
+		ok, err = OnProperty("a", HavingValue("go:$<3")).Matches(&fakeCondCtx{props: map[string]string{"a": "abc"}})
 		assert.NotNil(t, err)
 		assert.False(t, ok)
 
-		ctx.EXPECT().Prop("a").Return("18446744073709551615").Times(1)
-		ok, err = OnProperty("a", HavingValue("go:$ != 0")).Matches(ctx)
+		ok, err = OnProperty("a", HavingValue("go:$ != 0")).Matches(&fakeCondCtx{props: map[string]string{"a": "18446744073709551615"}})
 		assert.Nil(t, err)
 		assert.True(t, ok)
 
-		ctx.EXPECT().Prop("a").Return("3.14").Times(1)
-		ok, err = OnProperty("a", HavingValue("go:$ > 3.0")).Matches(ctx)
+		ok, err = OnProperty("a", HavingValue("go:$ > 3.0")).Matches(&fakeCondCtx{props: map[string]string{"a": "3.14"}})
 		assert.Nil(t, err)
 		assert.True(t, ok)
 
 		// OnExpression missing prop without def, val with def, compile error, runtime error, cache hit
-		ctx.EXPECT().Has("absent").Return(false).AnyTimes()
 		ok, err = OnExpression(`prop("absent") == "" && val("absent", "42") == 42`).Matches(ctx)
 		assert.Nil(t, err)
 		assert.True(t, ok)
-		// Second evaluation hits compileExpr cache
 		ok, err = OnExpression(`prop("absent") == "" && val("absent", "42") == 42`).Matches(ctx)
 		assert.Nil(t, err)
 		assert.True(t, ok)
@@ -620,26 +447,25 @@ func TestGroup(t *testing.T) {
 		assert.NotNil(t, err)
 		assert.False(t, ok)
 
-		ctx.EXPECT().Has("text").Return(true)
-		ctx.EXPECT().Prop("text").Return("hello")
-		ok, err = OnExpression(`val("text") < 5`).Matches(ctx)
+		ok, err = OnExpression(`val("text") < 5`).Matches(&fakeCondCtx{props: map[string]string{"text": "hello"}})
 		assert.NotNil(t, err)
 		assert.False(t, ok)
 
 		// OnProfile array form miss (reaches end of array)
-		ctxArr := NewMockContext(ctrl)
-		ctxArr.EXPECT().Has("spring.config.profiles").Return(true)
-		ctxArr.EXPECT().Prop("spring.config.profiles").Return("")
-		ctxArr.EXPECT().Has("spring.config.profiles[0]").Return(true)
-		ctxArr.EXPECT().Prop("spring.config.profiles[0]").Return("dev")
-		ctxArr.EXPECT().Has("spring.config.profiles[1]").Return(false)
+		ctxArr := &fakeCondCtx{
+			props: map[string]string{
+				"spring.config.profiles":    "",
+				"spring.config.profiles[0]": "dev",
+			},
+		}
 		ok, err = OnProfile("prod").Matches(ctxArr)
 		assert.Nil(t, err)
 		assert.False(t, ok)
 
-		// Group error propagation & Or all-false using MockCondition
-		errCond := NewMockCondition(ctrl)
-		errCond.EXPECT().Matches(ctx).Return(false, errors.New("cond boom")).Times(4)
+		// Group error propagation & Or all-false
+		errCond := FuncCond(func(Context) (bool, error) {
+			return false, errors.New("cond boom")
+		})
 
 		ok, err = Group(Or, errCond).Matches(ctx)
 		assert.Error(t, err, "cond boom")
@@ -690,11 +516,7 @@ type customCond struct{}
 func (customCond) Matches(Context) (bool, error) { return true, nil }
 
 func TestConditionString(t *testing.T) {
-	ctrl := gomock.NewController(t)
-	defer ctrl.Finish()
-
-	bd := utils.NewMockBeanDefinition(ctrl)
-	bd.EXPECT().ID().Return("pkg.Svc:main").AnyTimes()
+	bd := &fakeBeanDef{id: "pkg.Svc:main"}
 
 	assert.Equal(t, fmt.Sprint(OnProperty("http.addr")), `OnProperty("http.addr")`)
 	assert.Equal(t, fmt.Sprint(OnProperty("env", HavingValue("prod"), MatchIfMissing())), `OnProperty("env", having="prod", matchIfMissing=true)`)
