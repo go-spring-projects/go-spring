@@ -188,8 +188,8 @@ func (c *container) setNamedLogger(name string, logger *Logger, primary ...bool)
 		c.loggers = log.NewRegistry()
 	}
 	c.loggers.SetLogger(name, logger, primary...)
-	if name == "" || (len(primary) > 0 && primary[0]) {
-		c.setLogger(c.loggers.GetLogger(""))
+	if p := c.loggers.GetLogger(""); p != nil {
+		c.setLogger(p)
 	}
 }
 
@@ -624,7 +624,7 @@ func (c *container) registerBean(b *BeanDefinition) {
 // resolveBean 判断 bean 的有效性，如果 bean 是无效的则被标记为已删除。
 func (c *container) resolveBean(b *BeanDefinition) error {
 
-	if b.status >= Resolving {
+	if b.status != Default {
 		return nil
 	}
 

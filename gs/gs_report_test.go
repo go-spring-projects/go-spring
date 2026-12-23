@@ -133,4 +133,34 @@ func TestConditionEvaluationReport(t *testing.T) {
 		// Default nil writer falls back to os.Stdout without panic.
 		newCondReport(nil).writeTo(nil)
 	})
+
+	t.Run("filtered Configuration parent is evaluated once and Deleted bean is never resurrected", func(t *testing.T) {
+		c := New().(*container)
+		var buf bytes.Buffer
+		c.reportOut = &buf
+		assert.Nil(t, c.Property("spring.debug", "true"))
+
+		var evalCount int
+		c.Configuration(new(reportParent)).Name("parentCfg").On(cond.OnMatches(func(cond.Context) (bool, error) {
+			evalCount++
+			return false, nil
+		}))
+
+		// Cross-dependent conditions: A requires B missing, B requires A present.
+		// Once B is resolved as Deleted while A is Resolving, B must stay Deleted.
+		type beanA struct{ V int }
+		type beanB struct{ V int }
+		bdA := c.Object(&beanA{V: 1}).Name("crossA").On(cond.OnMissingBean("crossB"))
+		bdB := c.Object(&beanB{V: 2}).Name("crossB").On(cond.OnBean("crossA"))
+
+		assert.Nil(t, c.Refresh())
+		assert.Equal(t, evalCount, 1)
+		assert.Equal(t, bdA.status, Wired)
+		assert.Equal(t, bdB.status, Deleted)
+
+		out := buf.String()
+		assert.Equal(t, strings.Count(out, "name=parentCfg"), 1)
+		assert.Equal(t, strings.Count(out, "name=crossB"), 1)
+		assert.True(t, strings.Contains(out, "name=crossA"))
+	})
 }

@@ -93,7 +93,7 @@ func (e *AppConfiguration) LoadProps(initProps *conf.Properties) (*conf.Properti
 	if err := overrides.Bind(e); err != nil {
 		return nil, err
 	}
-	if rv := reflect.ValueOf(e.resourceLocator); rv.IsValid() && rv.Kind() == reflect.Ptr {
+	if rv := reflect.ValueOf(e.resourceLocator); rv.IsValid() && rv.Kind() == reflect.Ptr && !rv.IsNil() {
 		if err := overrides.Bind(e.resourceLocator); err != nil {
 			return nil, err
 		}
