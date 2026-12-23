@@ -332,7 +332,7 @@ func (c *container) Configuration(i any) *BeanDefinition {
 				}
 				bd = c.Accept(bdInst)
 			} else {
-				bd = c.Provide(method.Func.Interface())
+				bd = c.Provide(method.Func.Interface(), parentBean)
 				// fix caller information
 				if f := runtime.FuncForPC(method.Func.Pointer()); nil != f {
 					bd.file, bd.line = f.FileLine(f.Entry())
@@ -367,7 +367,7 @@ func (c *container) Configuration(i any) *BeanDefinition {
 				}
 				bd = c.Accept(bdInst)
 			} else {
-				bd = c.Provide(method.Func.Interface())
+				bd = c.Provide(method.Func.Interface(), parentBean)
 				// fix caller information
 				if f := runtime.FuncForPC(method.Func.Pointer()); nil != f {
 					bd.file, bd.line = f.FileLine(f.Entry())
@@ -487,6 +487,8 @@ func (c *container) Refresh() (err error) {
 		return errors.New("container already refreshed")
 	}
 
+	c.state = RefreshInit
+
 	defer func() {
 		if err != nil {
 			c.Close()
@@ -498,7 +500,6 @@ func (c *container) Refresh() (err error) {
 	}
 
 	start := time.Now()
-	c.state = RefreshInit
 
 	c.Object(c).Export((*Context)(nil))
 
@@ -1008,6 +1009,9 @@ func (c *container) wireStruct(v reflect.Value, t reflect.Type, param conf.BindP
 		}
 		if ok {
 			stack.setTop("wire", relField, "")
+			if ft.Type == contextType {
+				c.contextAware.Store(true)
+			}
 			if strings.HasSuffix(tag, ",lazy") {
 				if !c.allowCircularReferences {
 					return fmt.Errorf("lazy field %s.%s require `AllowCircularReferences`", t.String(), ft.Name)
@@ -1015,9 +1019,6 @@ func (c *container) wireStruct(v reflect.Value, t reflect.Type, param conf.BindP
 				f := lazyField{bean: stack.topBean(), v: fv, path: fieldPath, tag: tag}
 				stack.lazyFields = append(stack.lazyFields, f)
 			} else {
-				if ft.Type == contextType {
-					c.contextAware.Store(true)
-				}
 				if err := c.wireByTag(fv, tag, stack); err != nil {
 					return err
 				}
@@ -1251,6 +1252,9 @@ func (c *container) collectBeans(v reflect.Value, tags []wireTag, nullable bool,
 	if t.Kind() != reflect.Slice && t.Kind() != reflect.Map {
 		return fmt.Errorf("should be slice or map in collection mode")
 	}
+	if t.Kind() == reflect.Map && t.Key().Kind() != reflect.String {
+		return fmt.Errorf("map key type %s must be string", t.Key())
+	}
 
 	et := t.Elem()
 	if !utils.IsBeanReceiver(et) {
@@ -1356,7 +1360,7 @@ func (c *container) collectBeans(v reflect.Value, tags []wireTag, nullable bool,
 	case reflect.Map:
 		ret = reflect.MakeMap(t)
 		for _, b := range beans {
-			ret.SetMapIndex(reflect.ValueOf(b.name), b.Value())
+			ret.SetMapIndex(reflect.ValueOf(b.name).Convert(t.Key()), b.Value())
 		}
 	}
 	v.Set(ret)

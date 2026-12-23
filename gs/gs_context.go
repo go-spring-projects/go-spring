@@ -66,7 +66,7 @@ func (c *container) Find(selector BeanSelector) ([]utils.BeanDefinition, error) 
 //
 // When i is a receiver of a basic type, it represents that there can only be one bean object that meets the conditions. If none or more than one is found, an error will be returned.
 // When i is a receiver of a map type, it represents retrieving any number of bean objects. The keys in the map are the names of the beans, and the values are the addresses of the beans.
-// When i is an array or slice, it also represents retrieving any number of bean objects. However, it sorts the retrieved bean objects. If no selector is provided or the selector is "*",
+// When i is a slice, it also represents retrieving any number of bean objects. However, it sorts the retrieved bean objects. If no selector is provided or the selector is "*",
 // it sorts the bean objects based on the order value of the beans. This mode is called automatic mode. Otherwise, it sorts the bean objects based on the provided selector list. This mode is called assigned mode.
 // The difference between this method and the Find method is that Get guarantees that all returned bean objects have completed property binding and dependency injection, while Find only guarantees that the returned bean objects are valid, i.e., not marked for deletion.
 func (c *container) Get(i any, selectors ...BeanSelector) error {

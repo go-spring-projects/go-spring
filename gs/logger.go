@@ -17,10 +17,12 @@
 package gs
 
 import (
+	"log/slog"
+
 	"go-spring.dev/spring/internal/log"
 )
 
-type Logger = log.Logger
+type Logger = slog.Logger
 
 func SetLogger(loggerName string, logger *Logger, primary ...bool) {
 	log.SetLogger(loggerName, logger, primary...)

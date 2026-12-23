@@ -2965,15 +2965,14 @@ func TestLogLogger(t *testing.T) {
 	var errLogger = slog.New(slog.NewTextHandler(&errWriter, nil))
 	var jsonLogger = slog.New(slog.NewJSONHandler(&jsonWriter, nil))
 
-	// 也可以在OnProperty回调中注册
-	SetLogger("std", stdLogger, true)
-	SetLogger("err", errLogger)
-	SetLogger("json", jsonLogger)
-
 	p := conf.New()
 	p.Set("app.logger", "json")
 
-	c := NewContainer(p)
+	c := NewContainer(p).(*container)
+	c.setNamedLogger("std", stdLogger, true)
+	c.setNamedLogger("err", errLogger)
+	c.setNamedLogger("json", jsonLogger)
+
 	b := c.Object(new(TestLogApp))
 	err := c.Refresh()
 	assert.Nil(t, err)
@@ -2984,15 +2983,14 @@ func TestLogLogger(t *testing.T) {
 
 	stdWriter.Reset()
 
-	logApp.Logger.Info("std info message")
+	logApp.StdLogger.Info("std info message")
 	assert.Matches(t, stdWriter.String(), "std info message")
 
-	logApp.Logger.Info("err info message")
-	assert.Matches(t, stdWriter.String(), "err info message")
+	logApp.ErrLogger.Info("err info message")
+	assert.Matches(t, errWriter.String(), "err info message")
 
-	logApp.Logger.Info("json info message")
-	assert.Matches(t, stdWriter.String(), "json info message")
-
+	logApp.JsonLogger.Info("json info message")
+	assert.Matches(t, jsonWriter.String(), "json info message")
 }
 
 type testFoo struct {
@@ -3400,6 +3398,8 @@ func TestPhase1Regressions(t *testing.T) {
 
 	t.Run("configuration chained Name preserves child bean OnBean condition", func(t *testing.T) {
 		c := New()
+		// Register another object of the same config type to verify New* binds parentBean explicitly.
+		c.Object(new(cfgWithNilBD)).Name("otherCfg")
 		c.Configuration(new(cfgWithNilBD)).Name("customCfg")
 		type consumer struct {
 			V *struct{ V int } `autowire:""`
@@ -3409,6 +3409,28 @@ func TestPhase1Regressions(t *testing.T) {
 		assert.Nil(t, c.Refresh())
 		assert.NotNil(t, con.V)
 		assert.Equal(t, con.V.V, 9)
+		c.Close()
+	})
+
+	t.Run("lazy gs.Context keeps container alive and collectBeans validates map key type", func(t *testing.T) {
+		type item struct{ V int }
+		type lazyAware struct {
+			Ctx Context `autowire:",lazy"`
+		}
+		c := New()
+		c.AllowCircularReferences()
+		c.Object(&item{V: 7}).Name("one")
+		la := new(lazyAware)
+		c.Object(la)
+		assert.Nil(t, c.Refresh())
+
+		type keyAlias string
+		var byAlias map[keyAlias]*item
+		assert.Nil(t, la.Ctx.Get(&byAlias))
+		assert.Equal(t, byAlias[keyAlias("one")].V, 7)
+
+		var badMap map[int]*item
+		assert.Error(t, la.Ctx.Get(&badMap), "map key type int must be string")
 		c.Close()
 	})
 
