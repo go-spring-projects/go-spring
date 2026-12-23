@@ -207,15 +207,49 @@ cond.OnMatches(func(ctx cond.Context) (bool, error))  // 自定义条件函数
 支持通过 `cond.Not(c)`、`cond.Group(op, ...)` 以及链式 `.And()` / `.Or()` 组合条件：
 
 ```go
+// 常见基础条件：属性存在、环境 + 属性值组合
+gs.Provide(NewRedisClient).On(cond.OnProperty("redis.addr"))
 gs.Provide(NewCache).On(
 	cond.OnProfile("prod").And().
 		OnProperty("cache.enabled", cond.HavingValue("true")),
 )
 
+// 兜底默认实现：仅在未注册自定义实现时生效
+gs.Provide(NewDefaultCache).On(cond.OnMissingBean((*Cache)(nil)))
+```
+
+当条件涉及**数值范围比较、枚举集合（`in`）、字符串前缀/后缀匹配（`startsWith`/`endsWith`）或“属性 + Bean”混合联动**时，推荐使用 `cond.OnExpression`（基于 `expr-lang/expr`）：
+
+- `has(key)`：属性是否存在
+- `prop(key, def...)`：取原始字符串值（支持缺省值）
+- `val(key, def...)`：自动解析为 `bool` / `int64` / `uint64` / `float64` / `string`（`"0"`/`"1"` 保持整数）
+- `hasBean(selector)`：容器内是否存在匹配 Bean（按名写 `"myBean"`，按类型写 `"pkg/path/pkg.Type:"`）
+
+```go
+// 1. 多参数数值阈值判断
+gs.Provide(NewLocalCache).On(
+	cond.OnExpression(`val("cache.max-items", "0") > 0 && val("cache.ttl-seconds", "0") >= 10`),
+)
+
+// 2. 枚举集合 / 环境过滤
+gs.Provide(NewAuditInterceptor).On(
+	cond.OnExpression(`prop("spring.config.profiles") in ["prod", "staging"] && val("audit.enabled", "true")`),
+)
+
+// 3. 按 DSN 前缀或服务名后缀切换实现
+gs.Provide(NewPostgresDB).On(cond.OnExpression(`prop("db.dsn") startsWith "postgres://"`))
+gs.Provide(NewMySQLDB).On(cond.OnExpression(`prop("db.dsn") startsWith "mysql://"`))
+
+// 4. 多选一依赖源 & 属性 + Bean 联动
+gs.Provide(NewDistributedLock).On(
+	cond.OnExpression(`has("redis.endpoints") || has("etcd.endpoints")`),
+)
 gs.Provide(NewMetrics).On(
 	cond.OnExpression(`val("metrics.port", "0") > 0 && hasBean("net/http/http.Server:")`),
 )
 ```
+
+> 提示：启动时设置 `GS_SPRING_DEBUG=true`（或 `-D spring.debug=true`）可打印条件过滤诊断报告，直观查看每个 Bean 命中或被过滤的具体原因。
 
 ### 属性数据源
 

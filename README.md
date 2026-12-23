@@ -207,15 +207,49 @@ cond.OnMatches(func(ctx cond.Context) (bool, error))  // custom condition predic
 Conditions can be composed with `cond.Not(c)`, `cond.Group(op, ...)`, and chained `.And()` / `.Or()`:
 
 ```go
+// Enable when a property is configured (or matches a specific value)
+gs.Provide(NewRedisClient).On(cond.OnProperty("redis.addr"))
 gs.Provide(NewCache).On(
 	cond.OnProfile("prod").And().
 		OnProperty("cache.enabled", cond.HavingValue("true")),
 )
 
+// Register a fallback implementation only when no custom bean exists
+gs.Provide(NewDefaultCache).On(cond.OnMissingBean((*Cache)(nil)))
+```
+
+For multi-property thresholds, enum sets (`in`), string matching (`startsWith`/`endsWith`), or mixing properties with bean checks, use `cond.OnExpression` (powered by `expr-lang/expr`):
+
+- `has(key)` — whether a property key exists
+- `prop(key, def...)` — raw string property value (with optional default)
+- `val(key, def...)` — auto-typed value (`bool`, `int64`, `uint64`, `float64`, or `string`; `"0"`/`"1"` remain integers)
+- `hasBean(selector)` — whether a matching bean exists (by name `"myBean"` or by type `"pkg/path/pkg.Type:"`)
+
+```go
+// 1. Numeric thresholds across multiple properties
+gs.Provide(NewLocalCache).On(
+	cond.OnExpression(`val("cache.max-items", "0") > 0 && val("cache.ttl-seconds", "0") >= 10`),
+)
+
+// 2. Enum / environment filtering
+gs.Provide(NewAuditInterceptor).On(
+	cond.OnExpression(`prop("spring.config.profiles") in ["prod", "staging"] && val("audit.enabled", "true")`),
+)
+
+// 3. Driver / mode selection by string prefix or suffix
+gs.Provide(NewPostgresDB).On(cond.OnExpression(`prop("db.dsn") startsWith "postgres://"`))
+gs.Provide(NewMySQLDB).On(cond.OnExpression(`prop("db.dsn") startsWith "mysql://"`))
+
+// 4. Multi-source OR & property + bean combination
+gs.Provide(NewDistributedLock).On(
+	cond.OnExpression(`has("redis.endpoints") || has("etcd.endpoints")`),
+)
 gs.Provide(NewMetrics).On(
 	cond.OnExpression(`val("metrics.port", "0") > 0 && hasBean("net/http/http.Server:")`),
 )
 ```
+
+> Tip: Set `GS_SPRING_DEBUG=true` (or `-D spring.debug=true`) at startup to print the Condition Evaluation Report showing every matched and filtered bean along with the exact condition reason.
 
 ### Property Sources
 
