@@ -133,6 +133,12 @@ func (p *Properties) Refresh(prop *conf.Properties) (err error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
+	if prop == nil {
+		prop = conf.New()
+	} else {
+		prop = prop.Copy()
+	}
+
 	old := p.load()
 	if len(p.fields) == 0 {
 		p.value.Store(prop)
@@ -339,6 +345,7 @@ func (p *Properties) BindValue(v reflect.Value, param conf.BindParam) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
+	origLen := len(p.fields)
 	snap := p.load()
 	filter := func(i any, subParam conf.BindParam) (bool, error) {
 		return p.bindValueLocked(snap, i, subParam)
@@ -352,7 +359,12 @@ func (p *Properties) BindValue(v reflect.Value, param conf.BindParam) error {
 			return nil
 		}
 	}
-	return conf.BindValue(snap, v.Elem(), v.Elem().Type(), param, filter)
+	if err := conf.BindValue(snap, v.Elem(), v.Elem().Type(), param, filter); err != nil {
+		clear(p.fields[origLen:])
+		p.fields = p.fields[:origLen]
+		return err
+	}
+	return nil
 }
 
 func (p *Properties) bindValueLocked(snap *conf.Properties, i any, param conf.BindParam) (bool, error) {

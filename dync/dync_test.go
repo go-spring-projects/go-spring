@@ -345,6 +345,38 @@ func TestDynamic(t *testing.T) {
 		}
 	})
 
+	t.Run("Refresh copies caller Properties and handles nil safely", func(t *testing.T) {
+		p := New()
+		src := conf.New()
+		assert.Nil(t, src.Set("a", "v1"))
+		assert.Nil(t, p.Refresh(src))
+
+		// Mutating caller's src after Refresh must not affect p's snapshot.
+		assert.Nil(t, src.Set("a", "mutated"))
+		assert.Equal(t, p.Get("a"), "v1")
+
+		// Refresh(nil) resets to empty properties without panicking.
+		assert.Nil(t, p.Refresh(nil))
+		assert.False(t, p.Has("a"))
+	})
+
+	t.Run("BindValue rolls back partial fields on struct bind error", func(t *testing.T) {
+		p := New()
+		assert.Nil(t, p.Set("ok", "hello"))
+		assert.Nil(t, p.Set("bad", "not-an-int"))
+
+		type partial struct {
+			Good String `value:"${ok}"`
+			Bad  int    `value:"${bad}"`
+		}
+		var s partial
+		err := p.BindValue(reflect.ValueOf(&s), conf.BindParam{})
+		assert.NotNil(t, err)
+
+		// Removing "ok" must succeed because Good was NOT left orphaned in p.fields.
+		assert.Nil(t, p.Remove("ok"))
+	})
+
 }
 
 type countingCustomValue struct {
