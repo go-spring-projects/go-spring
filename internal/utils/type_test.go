@@ -543,6 +543,8 @@ func TestIsConstructor(t *testing.T) {
 	assert.False(t, IsBeanType(nil))
 	assert.False(t, IsValueType(nil))
 	assert.False(t, IsErrorType(nil))
+	assert.False(t, IsContextType(nil))
+	assert.False(t, IsBeanReceiver(nil))
 	assert.False(t, IsConverter(nil))
 	assert.True(t, IsConstructor(reflect.TypeOf(func() string { return "" })))
 	assert.True(t, IsConstructor(reflect.TypeOf(func() *string { return nil })))

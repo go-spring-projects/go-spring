@@ -38,10 +38,14 @@ type Validator interface {
 	Field(tag string, i any) error
 }
 
-// Register registers a Validator with tag name.
+// Register registers a Validator with tag name. Passing a nil Validator removes it.
 func Register(name string, v Validator) {
 	validatorsMu.Lock()
 	defer validatorsMu.Unlock()
+	if v == nil {
+		delete(validators, name)
+		return
+	}
 	validators[name] = v
 }
 
@@ -79,23 +83,32 @@ func Validate(tag reflect.StructTag, i any) error {
 	return nil
 }
 
+type visitKey struct {
+	ptr uintptr
+	typ reflect.Type
+}
+
 // ValidateStruct validates a single struct.
 func ValidateStruct(s any) error {
 	if s == nil {
 		return nil
 	}
 	sValue := reflect.ValueOf(s)
+	var visited map[visitKey]struct{}
 	if reflect.Ptr == sValue.Type().Kind() {
 		// ignore validate nil value
 		if sValue.IsNil() {
 			return nil
 		}
+		visited = map[visitKey]struct{}{
+			{ptr: sValue.Pointer(), typ: sValue.Type()}: {},
+		}
 		sValue = sValue.Elem()
 	}
-	return validStruct(sValue)
+	return validStruct(sValue, visited)
 }
 
-func validStruct(v reflect.Value) error {
+func validStruct(v reflect.Value, visited map[visitKey]struct{}) error {
 	vType := v.Type()
 	if reflect.Struct != vType.Kind() {
 		return fmt.Errorf("%s: is not a struct", vType.String())
@@ -112,7 +125,7 @@ func validStruct(v reflect.Value) error {
 			return err
 		}
 
-		if err := validValue(fieldVal); err != nil {
+		if err := validValue(fieldVal, visited); err != nil {
 			return err
 		}
 	}
@@ -124,18 +137,26 @@ func isStructOrPtr(t reflect.Type) bool {
 	return t.Kind() == reflect.Struct || (t.Kind() == reflect.Ptr && t.Elem().Kind() == reflect.Struct)
 }
 
-func validValue(v reflect.Value) error {
+func validValue(v reflect.Value, visited map[visitKey]struct{}) error {
 	switch v.Kind() {
 	case reflect.Struct:
-		return validStruct(v)
+		return validStruct(v, visited)
 	case reflect.Ptr:
 		if !v.IsNil() && v.Elem().Kind() == reflect.Struct {
-			return validStruct(v.Elem())
+			key := visitKey{ptr: v.Pointer(), typ: v.Type()}
+			if visited == nil {
+				visited = make(map[visitKey]struct{})
+			}
+			if _, seen := visited[key]; seen {
+				return nil
+			}
+			visited[key] = struct{}{}
+			return validStruct(v.Elem(), visited)
 		}
 	case reflect.Slice, reflect.Array:
 		if isStructOrPtr(v.Type().Elem()) {
 			for i := 0; i < v.Len(); i++ {
-				if err := validValue(v.Index(i)); err != nil {
+				if err := validValue(v.Index(i), visited); err != nil {
 					return err
 				}
 			}
@@ -144,7 +165,7 @@ func validValue(v reflect.Value) error {
 		if isStructOrPtr(v.Type().Elem()) {
 			iter := v.MapRange()
 			for iter.Next() {
-				if err := validValue(iter.Value()); err != nil {
+				if err := validValue(iter.Value(), visited); err != nil {
 					return err
 				}
 			}

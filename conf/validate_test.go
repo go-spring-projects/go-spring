@@ -103,8 +103,20 @@ func TestValidateStruct(t *testing.T) {
 	assert.Error(t, ValidateStruct(&nestedContainerForm{List: []*testForm{&tf2}}), "validate failed on \"\\$>=18\" for value 17")
 	assert.Error(t, ValidateStruct(&nestedContainerForm{Items: map[string]testForm{"bad": tf2}}), "validate failed on \"\\$>=18\" for value 17")
 
-	// deterministic multi-validator execution
+	// deterministic multi-validator execution & Register(name, nil) removal
 	assert.Nil(t, Validate(`expr:"$>=10" empty:""`, 10))
+	Register("temp-nil", nil)
+	assert.Nil(t, Validate(`temp-nil:"anything"`, 10))
+
+	// self-referential cyclic struct does not stack overflow
+	type cyclicNode struct {
+		Val  int `expr:"$>0"`
+		Next *cyclicNode
+	}
+	node := &cyclicNode{Val: 1}
+	node.Next = node
+	assert.Nil(t, ValidateStruct(node))
+	assert.Nil(t, ValidateStruct(*node))
 
 	// non-bool expr error
 	err = Validate("expr:\"$+1\"", 1)

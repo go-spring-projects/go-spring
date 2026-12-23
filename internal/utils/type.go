@@ -99,7 +99,7 @@ func IsErrorType(t reflect.Type) bool {
 
 // IsContextType returns whether `t` is context.Context type.
 func IsContextType(t reflect.Type) bool {
-	return t == contextType || t.Implements(contextType)
+	return t != nil && (t == contextType || t.Implements(contextType))
 }
 
 // ReturnNothing returns whether the function has no return value.
@@ -196,6 +196,9 @@ func IsBeanType(t reflect.Type) bool {
 // IsBeanReceiver returns whether the `t` is a bean receiver, a bean receiver can
 // be a bean, a map or slice whose elements are beans.
 func IsBeanReceiver(t reflect.Type) bool {
+	if t == nil {
+		return false
+	}
 	switch t.Kind() {
 	case reflect.Map, reflect.Slice, reflect.Array:
 		return IsBeanType(t.Elem())
