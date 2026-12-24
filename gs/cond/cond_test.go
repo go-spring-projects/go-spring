@@ -546,9 +546,9 @@ type propsCondCtx struct {
 	p *conf.Properties
 }
 
-func (c *propsCondCtx) Has(key string) bool                           { return c.p.Has(key) }
+func (c *propsCondCtx) Has(key string) bool                            { return c.p.Has(key) }
 func (c *propsCondCtx) Prop(key string, opts ...conf.GetOption) string { return c.p.Get(key, opts...) }
-func (c *propsCondCtx) Find(BeanSelector) ([]BeanDefinition, error)   { return nil, nil }
+func (c *propsCondCtx) Find(BeanSelector) ([]BeanDefinition, error)    { return nil, nil }
 
 func TestOnExpressionNullVsEmptyWithRealProperties(t *testing.T) {
 	p, err := conf.Bytes([]byte("prometheus:\nport: null\nlimit: \"\"\n"), ".yaml")

@@ -29,8 +29,8 @@ import (
 //  2. Null / bare / empty-container keys return Lookup(k) == ("", false) so scalar
 //     defaults (`${port:=8080}`) and `Get(k, Def(...))` fall back to the default without
 //     failing type parsing, while binding without a default resolves to "".
-//  3. Explicit empty strings (`k: ""`, `k: ''`, `Set(k, "")`) return Lookup(k) == ("", true)
-//     and override defaults (`${limit:=512MiB}` -> "").
+//  3. Explicit empty strings (`k: ""`, single-quoted empty string, `Set(k, "")`) return
+//     Lookup(k) == ("", true) and override defaults (`${limit:=512MiB}` -> "").
 //  4. Merging across files/maps preserves null vs explicit empty semantics and supports
 //     bidirectionally promoting/preserving sections.
 func TestYAMLPresenceAndNullVsEmptyContract(t *testing.T) {
