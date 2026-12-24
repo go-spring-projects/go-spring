@@ -27,6 +27,7 @@ type nodeType int
 
 const (
 	nodeTypeNil nodeType = iota
+	nodeTypeEmpty
 	nodeTypeValue
 	nodeTypeMap
 	nodeTypeArray
@@ -57,8 +58,9 @@ func (t *treeNode) Copy() *treeNode {
 
 // Storage stores data in the properties format.
 type Storage struct {
-	tree *treeNode
-	data map[string]string
+	tree  *treeNode
+	data  map[string]string
+	nulls map[string]struct{}
 }
 
 // NewStorage returns a new *Storage object.
@@ -68,7 +70,8 @@ func NewStorage() *Storage {
 			node: nodeTypeMap,
 			data: make(map[string]*treeNode),
 		},
-		data: make(map[string]string),
+		data:  make(map[string]string),
+		nulls: make(map[string]struct{}),
 	}
 }
 
@@ -78,9 +81,14 @@ func (s *Storage) Copy() *Storage {
 	if nil == data {
 		data = make(map[string]string)
 	}
+	nulls := make(map[string]struct{}, len(s.nulls))
+	for k := range s.nulls {
+		nulls[k] = struct{}{}
+	}
 	return &Storage{
-		tree: s.tree.Copy(),
-		data: data,
+		tree:  s.tree.Copy(),
+		data:  data,
+		nulls: nulls,
 	}
 }
 
@@ -111,7 +119,7 @@ func (s *Storage) SubKeys(key string, recursive bool) ([]string, error) {
 	for i, pathNode := range path {
 		m := tree.data.(map[string]*treeNode)
 		v, ok := m[pathNode.Elem]
-		if !ok || v.node == nodeTypeNil {
+		if !ok || v.node == nodeTypeNil || v.node == nodeTypeEmpty {
 			return nil, nil
 		}
 		switch v.node {
@@ -155,7 +163,7 @@ func (s *Storage) Has(key string) bool {
 		if !ok {
 			return false
 		}
-		if v.node == nodeTypeNil || v.node == nodeTypeValue {
+		if v.node == nodeTypeNil || v.node == nodeTypeEmpty || v.node == nodeTypeValue {
 			return i == len(path)-1
 		}
 		tree = v
@@ -169,26 +177,48 @@ func (s *Storage) Get(key string) string {
 	return val
 }
 
-// Lookup returns the key's value and whether the key exists as a leaf value.
+// Lookup returns the key's value and whether the key exists with an explicit
+// (non-null) scalar value. Keys set as YAML null / empty section / empty map /
+// empty slice exist in Has() and Keys() but return ("", false) from Lookup() so
+// scalar defaults (e.g. ${port:=8080}) still apply.
 func (s *Storage) Lookup(key string) (string, bool) {
+	if _, isNull := s.nulls[key]; isNull {
+		return "", false
+	}
 	val, ok := s.data[key]
 	return val, ok
 }
 
-// Set stores the key and its value.
+// Set stores the key and its explicit scalar value (including empty string "").
 func (s *Storage) Set(key, val string) error {
-	tree, err := s.merge(key, val)
+	tree, err := s.merge(key, val, false)
 	if err != nil {
 		return err
 	}
 	switch tree.node {
-	case nodeTypeNil, nodeTypeValue:
+	case nodeTypeEmpty, nodeTypeValue:
 		s.data[key] = val
+		delete(s.nulls, key)
 	}
 	return nil
 }
 
-func (s *Storage) merge(key, val string) (*treeNode, error) {
+// SetNull stores key as present with a null/empty placeholder (e.g. YAML `key:`,
+// `key: null`, `{}`, `[]`). Has(key) returns true and Keys() includes key,
+// while Lookup(key) returns ("", false) so scalar defaults still apply.
+func (s *Storage) SetNull(key string) error {
+	tree, err := s.merge(key, "", true)
+	if err != nil {
+		return err
+	}
+	if tree.node == nodeTypeNil {
+		s.data[key] = ""
+		s.nulls[key] = struct{}{}
+	}
+	return nil
+}
+
+func (s *Storage) merge(key, val string, isNull bool) (*treeNode, error) {
 	path, err := SplitPath(key)
 	if err != nil {
 		return nil, err
@@ -205,10 +235,12 @@ func (s *Storage) merge(key, val string) (*treeNode, error) {
 		}
 		m := tree.data.(map[string]*treeNode)
 		v, ok := m[pathNode.Elem]
-		if v != nil && v.node == nodeTypeNil {
-			delete(s.data, JoinPath(path[:i+1]))
+		if v != nil && (v.node == nodeTypeNil || v.node == nodeTypeEmpty) {
+			p := JoinPath(path[:i+1])
+			delete(s.data, p)
+			delete(s.nulls, p)
 		}
-		if !ok || v.node == nodeTypeNil {
+		if !ok || v.node == nodeTypeNil || v.node == nodeTypeEmpty {
 			if i < len(path)-1 {
 				n := &treeNode{
 					data: make(map[string]*treeNode),
@@ -222,9 +254,12 @@ func (s *Storage) merge(key, val string) (*treeNode, error) {
 				tree = n
 				continue
 			}
-			if val == "" {
+			switch {
+			case isNull:
 				tree = &treeNode{node: nodeTypeNil}
-			} else {
+			case val == "":
+				tree = &treeNode{node: nodeTypeEmpty}
+			default:
 				tree = &treeNode{node: nodeTypeValue}
 			}
 			m[pathNode.Elem] = tree
@@ -256,6 +291,11 @@ func (s *Storage) merge(key, val string) (*treeNode, error) {
 			return nil, fmt.Errorf("property '%s' is an array but '%s' wants other type", JoinPath(path[:i+1]), key)
 		case nodeTypeValue:
 			if i == len(path)-1 {
+				if isNull {
+					v.node = nodeTypeNil
+				} else if val == "" {
+					v.node = nodeTypeEmpty
+				}
 				return v, nil
 			}
 			return nil, fmt.Errorf("property '%s' is a value but '%s' wants other type", JoinPath(path[:i+1]), key)
@@ -265,7 +305,7 @@ func (s *Storage) merge(key, val string) (*treeNode, error) {
 }
 
 func recursiveSubKeys(tree *treeNode) (keys []string) {
-	if nodeTypeNil == tree.node || nil == tree.data {
+	if nodeTypeNil == tree.node || nodeTypeEmpty == tree.node || nil == tree.data {
 		return nil
 	}
 
@@ -274,7 +314,7 @@ func recursiveSubKeys(tree *treeNode) (keys []string) {
 
 	for key, node := range m {
 		switch node.node {
-		case nodeTypeNil, nodeTypeValue:
+		case nodeTypeNil, nodeTypeEmpty, nodeTypeValue:
 			keys = append(keys, key)
 		case nodeTypeArray, nodeTypeMap:
 			getSubKeys := recursiveSubKeys(node)

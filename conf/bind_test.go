@@ -1449,9 +1449,15 @@ func TestBind_OverflowAndCircularReference(t *testing.T) {
 		assert.Equal(t, cfg.Explicit, "")
 		assert.Equal(t, cfg.Missing, "default_val")
 
-		// YAML null falls back to default while YAML explicit "" overrides default
-		yp, err := Bytes([]byte("port: null\nempty_bare:\nname: \"\"\n"), ".yaml")
+		// YAML null / bare key preserves Has() for OnProperty while falling back to default;
+		// YAML explicit "" preserves Has() and overrides default.
+		yp, err := Bytes([]byte("port: null\nempty_bare:\nname: \"\"\nmiddlewares:\n  prometheus:\n  validator:\n    # commented out\n"), ".yaml")
 		assert.Nil(t, err)
+		assert.True(t, yp.Has("port"))
+		assert.True(t, yp.Has("empty_bare"))
+		assert.True(t, yp.Has("name"))
+		assert.True(t, yp.Has("middlewares.prometheus"))
+		assert.True(t, yp.Has("middlewares.validator"))
 		var ycfg struct {
 			Port int    `value:"${port:=8080}"`
 			Bare int    `value:"${empty_bare:=9090}"`
@@ -1461,6 +1467,8 @@ func TestBind_OverflowAndCircularReference(t *testing.T) {
 		assert.Equal(t, ycfg.Port, 8080)
 		assert.Equal(t, ycfg.Bare, 9090)
 		assert.Equal(t, ycfg.Name, "")
+		assert.Equal(t, yp.Get("port", Def("8080")), "8080")
+		assert.Equal(t, yp.Get("name", Def("fallback")), "")
 	})
 
 	t.Run("bindMap rejects non-string map keys and supports string alias keys", func(t *testing.T) {
@@ -1477,12 +1485,12 @@ func TestBind_OverflowAndCircularReference(t *testing.T) {
 		assert.Equal(t, good[keyAlias("1")], "a")
 	})
 
-	t.Run("explicit empty string in map[string]string and empty slice validation", func(t *testing.T) {
-		yp, err := Bytes([]byte("labels:\n  a: foo\n  b: \"\"\n"), ".yaml")
+	t.Run("explicit empty string and bare null in map[string]string and empty slice validation", func(t *testing.T) {
+		yp, err := Bytes([]byte("labels:\n  a: foo\n  b: \"\"\n  c:\n"), ".yaml")
 		assert.Nil(t, err)
 		var labels map[string]string
 		assert.Nil(t, yp.Bind(&labels, Key("labels")))
-		assert.Equal(t, labels, map[string]string{"a": "foo", "b": ""})
+		assert.Equal(t, labels, map[string]string{"a": "foo", "b": "", "c": ""})
 
 		// Empty slice must still run Validate (expr:"len($)>0")
 		var cfg struct {

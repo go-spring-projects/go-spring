@@ -227,13 +227,19 @@ func (p *Properties) Bytes(b []byte, ext string) error {
 
 // Merge flattens the map and sets all keys and values.
 func (p *Properties) Merge(m map[string]any) error {
-	s := Flatten(m)
-	return p.merge(s)
+	return p.mergeEntries(flattenMapEntries(m))
 }
 
-func (p *Properties) merge(m map[string]string) error {
-	for key, val := range m {
-		if err := p.store(key, val); err != nil {
+func (p *Properties) mergeEntries(m map[string]flatEntry) error {
+	for _, key := range utils.SortedKeysMap(m) {
+		entry := m[key]
+		if entry.isNull {
+			if err := p.storage.SetNull(key); err != nil {
+				return err
+			}
+			continue
+		}
+		if err := p.store(key, entry.val); err != nil {
 			return err
 		}
 	}
@@ -300,9 +306,9 @@ func (p *Properties) Set(key string, val any) error {
 	if key == "" {
 		return nil
 	}
-	m := make(map[string]string)
-	flatten(key, val, m)
-	return p.merge(m)
+	m := make(map[string]flatEntry)
+	flattenEntry(key, val, m)
+	return p.mergeEntries(m)
 }
 
 // Resolve resolves string value that contains references to other

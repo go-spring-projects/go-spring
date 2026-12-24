@@ -541,3 +541,25 @@ func TestConditionString(t *testing.T) {
 	assert.Equal(t, fmt.Sprint(OnProfile("prod").And().OnProperty("a").Or().OnProperty("b")), `(OnProfile("prod") AND (OnProperty("a") OR OnProperty("b")))`)
 	assert.Equal(t, fmt.Sprint(New()), ``)
 }
+
+type propsCondCtx struct {
+	p *conf.Properties
+}
+
+func (c *propsCondCtx) Has(key string) bool                           { return c.p.Has(key) }
+func (c *propsCondCtx) Prop(key string, opts ...conf.GetOption) string { return c.p.Get(key, opts...) }
+func (c *propsCondCtx) Find(BeanSelector) ([]BeanDefinition, error)   { return nil, nil }
+
+func TestOnExpressionNullVsEmptyWithRealProperties(t *testing.T) {
+	p, err := conf.Bytes([]byte("prometheus:\nport: null\nlimit: \"\"\n"), ".yaml")
+	assert.Nil(t, err)
+	ctx := &propsCondCtx{p: p}
+
+	ok, err := OnProperty("prometheus").Matches(ctx)
+	assert.Nil(t, err)
+	assert.True(t, ok)
+
+	ok, err = OnExpression(`has("prometheus") && prop("port", "8080") == "8080" && val("port", "8080") == 8080 && prop("limit", "512MiB") == "" && val("limit", "512MiB") == ""`).Matches(ctx)
+	assert.Nil(t, err)
+	assert.True(t, ok)
+}

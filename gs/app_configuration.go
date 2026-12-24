@@ -59,9 +59,19 @@ func (e *AppConfiguration) Load(props *conf.Properties) error {
 	if err != nil {
 		return err
 	}
-	for _, k := range merged.Keys() {
-		if err := props.Set(k, merged.Get(k)); err != nil {
-			return err
+	return copyProps(props, merged)
+}
+
+func copyProps(dst, src *conf.Properties) error {
+	for _, k := range src.Keys() {
+		if val, ok := src.Lookup(k); ok {
+			if err := dst.Set(k, val); err != nil {
+				return err
+			}
+		} else {
+			if err := dst.Set(k, nil); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -72,10 +82,8 @@ func (e *AppConfiguration) Load(props *conf.Properties) error {
 func (e *AppConfiguration) LoadProps(initProps *conf.Properties) (*conf.Properties, error) {
 	overrides := conf.New()
 	if initProps != nil {
-		for _, k := range initProps.Keys() {
-			if err := overrides.Set(k, initProps.Get(k)); err != nil {
-				return nil, err
-			}
+		if err := copyProps(overrides, initProps); err != nil {
+			return nil, err
 		}
 	}
 
@@ -106,10 +114,8 @@ func (e *AppConfiguration) LoadProps(initProps *conf.Properties) (*conf.Properti
 	}
 
 	// Layers 3-5: app.Property < env < cmd args override config files.
-	for _, k := range overrides.Keys() {
-		if err := merged.Set(k, overrides.Get(k)); err != nil {
-			return nil, err
-		}
+	if err := copyProps(merged, overrides); err != nil {
+		return nil, err
 	}
 	return merged, nil
 }
@@ -149,10 +155,8 @@ func (e *AppConfiguration) loadProperties(props *conf.Properties) error {
 		if err != nil {
 			return err
 		}
-		for _, key := range p.Keys() {
-			if err := props.Set(key, p.Get(key)); err != nil {
-				return err
-			}
+		if err := copyProps(props, p); err != nil {
+			return err
 		}
 	}
 

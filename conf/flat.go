@@ -33,6 +33,54 @@ func Flatten(m map[string]any) map[string]string {
 	return result
 }
 
+type flatEntry struct {
+	val    string
+	isNull bool
+}
+
+func flattenMapEntries(m map[string]any) map[string]flatEntry {
+	result := make(map[string]flatEntry)
+	for key, val := range m {
+		flattenEntry(key, val, result)
+	}
+	return result
+}
+
+func flattenEntry(key string, val any, result map[string]flatEntry) {
+	if val == nil {
+		result[key] = flatEntry{isNull: true}
+		return
+	}
+	switch v := reflect.ValueOf(val); v.Kind() {
+	case reflect.Map:
+		if v.Len() == 0 {
+			result[key] = flatEntry{isNull: true}
+			return
+		}
+		for _, k := range v.MapKeys() {
+			mapKey := cast.ToString(k.Interface())
+			mapValue := v.MapIndex(k).Interface()
+			flattenEntry(key+"."+mapKey, mapValue, result)
+		}
+	case reflect.Array, reflect.Slice:
+		if v.Len() == 0 {
+			result[key] = flatEntry{isNull: true}
+			return
+		}
+		for i := 0; i < v.Len(); i++ {
+			subKey := fmt.Sprintf("%s[%d]", key, i)
+			subValue := v.Index(i).Interface()
+			flattenEntry(subKey, subValue, result)
+		}
+	default:
+		if t, ok := val.(time.Time); ok {
+			result[key] = flatEntry{val: t.Format(time.RFC3339Nano)}
+			return
+		}
+		result[key] = flatEntry{val: cast.ToString(val)}
+	}
+}
+
 // flatten can expand the nested array, slice and map.
 func flatten(key string, val any, result map[string]string) {
 	switch v := reflect.ValueOf(val); v.Kind() {

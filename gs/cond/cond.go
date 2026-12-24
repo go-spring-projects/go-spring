@@ -282,6 +282,9 @@ func (c *onExpression) Matches(ctx Context) (bool, error) {
 				}
 				return ""
 			}
+			if len(def) > 0 {
+				return ctx.Prop(key, conf.Def(def[0]))
+			}
 			return ctx.Prop(key)
 		},
 		"val": func(key string, def ...string) any {
@@ -290,6 +293,8 @@ func (c *onExpression) Matches(ctx Context) (bool, error) {
 				if len(def) > 0 {
 					raw = def[0]
 				}
+			} else if len(def) > 0 {
+				raw = ctx.Prop(key, conf.Def(def[0]))
 			} else {
 				raw = ctx.Prop(key)
 			}

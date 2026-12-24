@@ -30,6 +30,7 @@ import (
 	"time"
 
 	"go-spring.dev/spring/conf"
+	"go-spring.dev/spring/gs/cond"
 	"go-spring.dev/spring/internal/utils/assert"
 )
 
@@ -596,6 +597,70 @@ func TestAppSelfContainedIsolationAndPriority(t *testing.T) {
 		_, err := cfg.LoadProps(conf.New())
 		assert.Error(t, err, "locate boom")
 		assert.True(t, closed.Load())
+	})
+
+	t.Run("YAML empty section switches match cond.OnProperty across merged profiles", func(t *testing.T) {
+		dir := t.TempDir()
+		baseYAML := `
+middlewares:
+  prometheus:
+  validator:
+    # all child keys commented out
+  overload-shedder:
+    cpu-threshold: 85
+port: null
+limit: ""
+`
+		profileYAML := `
+pusher:
+ranking:
+middlewares:
+  prometheus:
+    path: /metrics
+  overload-shedder:
+`
+		assert.Nil(t, os.WriteFile(filepath.Join(dir, "application.yaml"), []byte(baseYAML), 0o600))
+		assert.Nil(t, os.WriteFile(filepath.Join(dir, "application-bizapp.yaml"), []byte(profileYAML), 0o600))
+
+		app := NewApp(WithoutBanner(), WithoutSystemEnv(), WithoutCmdArgs())
+		assert.Nil(t, app.Property("spring.config.locations", dir))
+		assert.Nil(t, app.Property("spring.config.profiles", "bizapp"))
+
+		type switchHolder struct {
+			Prom    *struct{ Path string } `autowire:"prom?"`
+			Val     *struct{ On bool }     `autowire:"val?"`
+			Pusher  *struct{}              `autowire:"pusher?"`
+			Ranking *struct{}              `autowire:"ranking?"`
+			Missing *struct{}              `autowire:"missing?"`
+			Port    int                    `value:"${port:=8080}"`
+			Limit   string                 `value:"${limit:=512MiB}"`
+			CPU     int                    `value:"${middlewares.overload-shedder.cpu-threshold}"`
+		}
+		h := &switchHolder{}
+		app.Object(h)
+		app.Provide(func(path string) *struct{ Path string } { return &struct{ Path string }{Path: path} }, "${middlewares.prometheus.path:=/default}").
+			Name("prom").On(cond.OnProperty("middlewares.prometheus"))
+		app.Object(&struct{ On bool }{On: true}).
+			Name("val").On(cond.OnProperty("middlewares.validator"))
+		app.Object(&struct{}{}).
+			Name("pusher").On(cond.OnProperty("pusher"))
+		app.Object(&struct{}{}).
+			Name("ranking").On(cond.OnProperty("ranking"))
+		app.Object(&struct{}{}).
+			Name("missing").On(cond.OnProperty("not-configured"))
+
+		assert.Nil(t, app.Start(context.Background()))
+		defer func() { _ = app.Stop(context.Background()) }()
+
+		assert.NotNil(t, h.Prom)
+		assert.Equal(t, h.Prom.Path, "/metrics")
+		assert.NotNil(t, h.Val)
+		assert.NotNil(t, h.Pusher)
+		assert.NotNil(t, h.Ranking)
+		assert.Nil(t, h.Missing)
+		assert.Equal(t, h.Port, 8080)
+		assert.Equal(t, h.Limit, "")
+		assert.Equal(t, h.CPU, 85)
 	})
 }
 

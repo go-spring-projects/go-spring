@@ -377,6 +377,38 @@ func TestDynamic(t *testing.T) {
 		assert.Nil(t, p.Remove("ok"))
 	})
 
+	t.Run("null keys preserved across Remove and diffed cleanly in Refresh", func(t *testing.T) {
+		p := New()
+		initProps, err := conf.Bytes([]byte("prometheus:\nport: null\nother: v1\n"), ".yaml")
+		assert.Nil(t, err)
+		assert.Nil(t, p.Refresh(initProps))
+
+		var cfg struct {
+			Port Int64 `value:"${port:=8080}"`
+		}
+		assert.Nil(t, p.BindValue(reflect.ValueOf(&cfg), conf.BindParam{}))
+		assert.Equal(t, cfg.Port.Value(), int64(8080))
+		assert.True(t, p.Has("prometheus"))
+
+		// Remove unrelated key keeps null keys as null (port still uses default, prometheus still Has=true).
+		assert.Nil(t, p.Remove("other"))
+		assert.True(t, p.Has("prometheus"))
+		_, ok := p.Lookup("port")
+		assert.False(t, ok)
+		assert.Equal(t, cfg.Port.Value(), int64(8080))
+
+		// Refresh setting port to 9090 updates bound value, then back to null restores default 8080.
+		p2, err := conf.Bytes([]byte("prometheus:\nport: 9090\n"), ".yaml")
+		assert.Nil(t, err)
+		assert.Nil(t, p.Refresh(p2))
+		assert.Equal(t, cfg.Port.Value(), int64(9090))
+
+		p3, err := conf.Bytes([]byte("prometheus:\nport: null\n"), ".yaml")
+		assert.Nil(t, err)
+		assert.Nil(t, p.Refresh(p3))
+		assert.Equal(t, cfg.Port.Value(), int64(8080))
+	})
+
 }
 
 type countingCustomValue struct {

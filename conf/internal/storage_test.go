@@ -259,4 +259,51 @@ func TestStorage(t *testing.T) {
 		assert.False(t, ok)
 	})
 
+	t.Run("SetNull vs explicit empty string and promotion", func(t *testing.T) {
+		s := NewStorage()
+		assert.Nil(t, s.SetNull("section"))
+		assert.True(t, s.Has("section"))
+		assert.Equal(t, s.Keys(), []string{"section"})
+		_, ok := s.Lookup("section")
+		assert.False(t, ok)
+
+		// Copy preserves null marker.
+		cp := s.Copy()
+		assert.True(t, cp.Has("section"))
+		_, ok = cp.Lookup("section")
+		assert.False(t, ok)
+
+		// Explicit empty string upgrades null node and is visible in Lookup.
+		assert.Nil(t, s.Set("section", ""))
+		assert.True(t, s.Has("section"))
+		val, ok := s.Lookup("section")
+		assert.True(t, ok)
+		assert.Equal(t, val, "")
+
+		// Value overridden by SetNull resets to null node; value overridden by "" becomes explicit empty.
+		assert.Nil(t, s.Set("port", "8080"))
+		assert.Nil(t, s.SetNull("port"))
+		assert.True(t, s.Has("port"))
+		_, ok = s.Lookup("port")
+		assert.False(t, ok)
+
+		assert.Nil(t, s.Set("name", "abc"))
+		assert.Nil(t, s.Set("name", ""))
+		val, ok = s.Lookup("name")
+		assert.True(t, ok)
+		assert.Equal(t, val, "")
+
+		// Promoting null node to map clears leaf entry and keeps subkey.
+		assert.Nil(t, s.SetNull("mw.prometheus"))
+		assert.Nil(t, s.Set("mw.prometheus.path", "/metrics"))
+		assert.True(t, s.Has("mw.prometheus"))
+		assert.Equal(t, s.Get("mw.prometheus.path"), "/metrics")
+		// Subsequent SetNull on existing map keeps map intact.
+		assert.Nil(t, s.SetNull("mw.prometheus"))
+		assert.Equal(t, s.Get("mw.prometheus.path"), "/metrics")
+
+		// Invalid key returns error.
+		assert.Error(t, s.SetNull("[0].x"), "invalid key '\\[0].x'")
+	})
+
 }

@@ -47,7 +47,6 @@ func Read(b []byte) (map[string]any, error) {
 	if err := doc.Decode(&m); err != nil {
 		return nil, err
 	}
-	pruneNilValues(m)
 	return m, nil
 }
 
@@ -82,35 +81,4 @@ func rewriteTimestampNodes(n *yaml.Node, active, visited map[*yaml.Node]bool, de
 	delete(active, n)
 	visited[n] = true
 	return nil
-}
-
-// pruneNilValues removes nil entries (YAML null / empty scalar like `key:` or `key: null`)
-// from maps while preserving explicit empty strings (`key: ""`) and empty maps/slices.
-func pruneNilValues(m map[string]any) {
-	for k, v := range m {
-		if v == nil {
-			delete(m, k)
-			continue
-		}
-		pruneValue(v)
-	}
-}
-
-func pruneValue(v any) {
-	switch tv := v.(type) {
-	case map[string]any:
-		pruneNilValues(tv)
-	case map[any]any:
-		for k, val := range tv {
-			if val == nil {
-				delete(tv, k)
-				continue
-			}
-			pruneValue(val)
-		}
-	case []any:
-		for _, item := range tv {
-			pruneValue(item)
-		}
-	}
 }

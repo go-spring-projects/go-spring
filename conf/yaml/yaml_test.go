@@ -231,10 +231,12 @@ svc:
 		assert.Equal(t, svc["timeout"], "5s")
 		assert.Equal(t, svc["dynamic_key"], "val")
 		assert.Equal(t, svc["empty_str"], "")
-		_, hasNull := svc["null_val"]
-		assert.False(t, hasNull)
-		_, hasBareNull := svc["bare_null"]
-		assert.False(t, hasBareNull)
+		nullVal, hasNull := svc["null_val"]
+		assert.True(t, hasNull)
+		assert.Nil(t, nullVal)
+		bareNull, hasBareNull := svc["bare_null"]
+		assert.True(t, hasBareNull)
+		assert.Nil(t, bareNull)
 
 		// circular alias returns error without stack overflow
 		_, err = Read([]byte("a: &a [*a]\n"))
@@ -263,18 +265,9 @@ svc:
 		_, err = Read([]byte(deep.String()))
 		assert.Error(t, err, "nesting depth exceeded")
 
-		// nested map with non-string keys prunes nil entries
-		r, err = Read([]byte("m:\n  1: one\n  2: null\n  3:\n    4: four\n    5: null\n"))
+		// nested map preserves nil entries (for OnProperty presence checks)
+		r, err = Read([]byte("m:\n  1: one\n  2: null\n  3:\n    4: four\n    5:\n"))
 		assert.Nil(t, err)
-		// yaml.v3 decodes non-string mapping keys as map[any]any or map[string]any
 		assert.NotNil(t, r["m"])
-		// Also test pruneValue directly for map[any]any
-		rawMap := map[any]any{1: "one", 2: nil, 3: map[any]any{"x": nil, "y": "ok"}}
-		pruneValue(rawMap)
-		assert.Equal(t, len(rawMap), 2)
-		assert.Equal(t, rawMap[1], "one")
-		nested := rawMap[3].(map[any]any)
-		assert.Equal(t, len(nested), 1)
-		assert.Equal(t, nested["y"], "ok")
 	})
 }

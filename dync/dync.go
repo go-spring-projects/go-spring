@@ -120,7 +120,11 @@ func (p *Properties) Remove(key string) error {
 			}
 			continue
 		}
-		if err := coped.Set(k, old.Get(k)); nil != err {
+		if val, ok := old.Lookup(k); ok {
+			if err := coped.Set(k, val); nil != err {
+				return err
+			}
+		} else if err := coped.Set(k, nil); nil != err {
 			return err
 		}
 	}
@@ -153,14 +157,14 @@ func (p *Properties) Refresh(prop *conf.Properties) (err error) {
 		// property value has changed or added.
 		for _, k := range newKeys {
 			oldVal, oldOK := old.Lookup(k)
-			newVal, _ := prop.Lookup(k)
-			if !oldOK || oldVal != newVal {
+			newVal, newOK := prop.Lookup(k)
+			if oldOK != newOK || oldVal != newVal || !old.Has(k) {
 				changes[k] = struct{}{}
 			}
 		}
 		// property key has deleted.
 		for _, k := range oldKeys {
-			if _, ok := prop.Lookup(k); !ok {
+			if !prop.Has(k) {
 				changes[k] = struct{}{}
 			}
 		}
