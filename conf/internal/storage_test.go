@@ -304,6 +304,7 @@ func TestStorage(t *testing.T) {
 
 		// Invalid key returns error.
 		assert.Error(t, s.SetNull("[0].x"), "invalid key '\\[0].x'")
+		assert.Nil(t, recursiveSubKeys(&treeNode{node: nodeTypeNil}))
 	})
 
 }

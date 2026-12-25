@@ -18,6 +18,7 @@ package gs
 
 import (
 	"context"
+	"os"
 	"sync/atomic"
 	"testing"
 
@@ -36,6 +37,10 @@ func TestBootFacade(t *testing.T) {
 		boot = newBootState(NewApp(WithoutSystemEnv(), WithoutCmdArgs(), WithoutBanner()))
 		defer func() { boot = orig }()
 
+		t.Setenv("GS_BOOT_SETENV_TEST", "")
+		Setenv("boot.setenv.test", "ok")
+		assert.Equal(t, os.Getenv("GS_BOOT_SETENV_TEST"), "ok")
+
 		Property("boot.key", "boot-val")
 		var seen string
 		OnProperty("boot.key", func(v string) { seen = v })
@@ -46,7 +51,7 @@ func TestBootFacade(t *testing.T) {
 			onStop:  func(ctx context.Context) {},
 		})
 		Accept(NewBean(&struct{ A int }{A: 1}).Name("accepted"))
-		Configuration(NewBean(new(bootCfgSample)).Name("customBootCfg"))
+		Configuration(new(bootCfgSample)).Name("customBootCfg")
 
 		var providedOK bool
 		Provide(func(v *struct{ Tag string }) *struct{ Done bool } {

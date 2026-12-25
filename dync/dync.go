@@ -120,13 +120,11 @@ func (p *Properties) Remove(key string) error {
 			}
 			continue
 		}
-		if val, ok := old.Lookup(k); ok {
-			if err := coped.Set(k, val); nil != err {
-				return err
-			}
-		} else if err := coped.Set(k, nil); nil != err {
-			return err
+		var val any
+		if v, ok := old.Lookup(k); ok {
+			val = v
 		}
+		_ = coped.Set(k, val)
 	}
 
 	return p.commitRefresh(old, coped, removed)

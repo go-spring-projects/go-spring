@@ -95,12 +95,13 @@ func TestDynamicNullVsEmptyContract(t *testing.T) {
 
 	t.Run("Remove preserves null vs explicit empty semantics of surviving keys", func(t *testing.T) {
 		p := New()
-		props, err := conf.Bytes([]byte("keep_bare:\nkeep_null: null\nkeep_empty: \"\"\nremove_me: 123\n"), ".yaml")
+		props, err := conf.Bytes([]byte("keep_bare:\nkeep_null: null\nkeep_empty: \"\"\nremove_me:\n  a: 1\n  b: 2\n"), ".yaml")
 		assert.Nil(t, err)
 		assert.Nil(t, p.Refresh(props))
 
 		assert.Nil(t, p.Remove("remove_me"))
 		assert.False(t, p.Has("remove_me"))
+		assert.False(t, p.Has("remove_me.a"))
 		assert.True(t, p.Has("keep_bare"))
 		assert.True(t, p.Has("keep_null"))
 		assert.True(t, p.Has("keep_empty"))

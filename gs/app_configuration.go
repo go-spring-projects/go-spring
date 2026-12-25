@@ -64,14 +64,12 @@ func (e *AppConfiguration) Load(props *conf.Properties) error {
 
 func copyProps(dst, src *conf.Properties) error {
 	for _, k := range src.Keys() {
-		if val, ok := src.Lookup(k); ok {
-			if err := dst.Set(k, val); err != nil {
-				return err
-			}
-		} else {
-			if err := dst.Set(k, nil); err != nil {
-				return err
-			}
+		var val any
+		if v, ok := src.Lookup(k); ok {
+			val = v
+		}
+		if err := dst.Set(k, val); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -82,9 +80,7 @@ func copyProps(dst, src *conf.Properties) error {
 func (e *AppConfiguration) LoadProps(initProps *conf.Properties) (*conf.Properties, error) {
 	overrides := conf.New()
 	if initProps != nil {
-		if err := copyProps(overrides, initProps); err != nil {
-			return nil, err
-		}
+		_ = copyProps(overrides, initProps)
 	}
 
 	if e.envSource != nil {

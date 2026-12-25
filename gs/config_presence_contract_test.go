@@ -169,4 +169,14 @@ middlewares:
 	val, ok := app.Properties().Lookup("sysmon.memory.limit")
 	assert.True(t, ok)
 	assert.Equal(t, val, "")
+
+	// NewAppConfiguration default env/args sources load cleanly and copyProps reports conflicts.
+	cfg := NewAppConfiguration(&memLocator{})
+	props := assert.Must(NewAppConfiguration(&memLocator{}).LoadProps(nil))
+	assert.Nil(t, cfg.Load(props))
+	conflict := assert.Must(NewAppConfiguration(&memLocator{}).LoadProps(nil))
+	assert.Nil(t, conflict.Set("scalar", "v"))
+	srcConflict := assert.Must(NewAppConfiguration(&memLocator{}).LoadProps(nil))
+	assert.Nil(t, srcConflict.Set("scalar.sub", nil))
+	assert.Error(t, copyProps(conflict, srcConflict), "property 'scalar' is a value")
 }

@@ -18,14 +18,17 @@ package conf
 
 import (
 	"testing"
+	"time"
 
 	"go-spring.dev/spring/internal/utils/assert"
 )
 
 func TestFlatten(t *testing.T) {
+	ts := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
 	m := Flatten(map[string]any{
-		"int": 123,
-		"str": "abc",
+		"int":  123,
+		"str":  "abc",
+		"time": ts,
 		"arr": []any{
 			"abc",
 			"def",
@@ -58,6 +61,7 @@ func TestFlatten(t *testing.T) {
 	expect := map[string]string{
 		"int":           "123",
 		"str":           "abc",
+		"time":          ts.Format(time.RFC3339Nano),
 		"nil_arr":       "",
 		"nil_map":       "",
 		"empty_arr":     "",

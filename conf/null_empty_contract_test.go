@@ -282,5 +282,9 @@ empty_to_null: null
 		val, ok = pp.Lookup("prometheus")
 		assert.True(t, ok)
 		assert.Equal(t, val, "")
+
+		// SetNull error propagation (invalid key / value-vs-map conflict).
+		assert.Nil(t, p.Set("scalar", "v"))
+		assert.Error(t, p.Set("scalar.child", nil), "property 'scalar' is a value")
 	})
 }
